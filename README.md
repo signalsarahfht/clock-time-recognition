@@ -15,6 +15,7 @@
 | `scripts/download_shards.py` | 网络不稳定时，分段续传同一版本的官方 Parquet |
 | `scripts/benchmark_loader.py` | 评估 CPU 上首批耗时和稳定吞吐量 |
 | `scripts/benchmark_model.py` | 两种骨干测速、单一时间与混合时间过拟合检查 |
+| `scripts/select_best.py` | 核验各次训练记录并按验证精确匹配率选择最佳权重 |
 | `configs/` | 官方分片大小、SHA-256 校验值及模型实验参数 default.yaml |
 | `train.py`、`evaluate.py` | 训练、断点恢复、评估 |
 | `infer.py` | 从根目录运行，遍历测试文件夹并导出 CSV |
@@ -216,6 +217,7 @@ $env:TMP = $env:TEMP
 | ResNet18 等权基线 | 128 / 16 | 30 / 30 | 32.26% | 20.52% | 15.06% | 22.92% | 107.26 |
 | ResNet18 分钟加权 | 128 / 16 | 16 / 30 | 31.52% | 19.50% | 14.51% | 23.84% | 66.62 |
 | ResNet18 标签平滑 | 128 / 16 | 24 / 30 | 36.41% | 22.92% | 17.19% | 26.16% | 74.17 |
+| MobileNetV3-Small 等权 | 160 / 32 | 12 / 15 | 26.16% | 17.56% | 10.72% | 17.56% | 19.19 |
 
 等权基线正确读出 163/1,082 张，低于 85% 目标。最后一轮训练精确匹配率 99.46%，验证仅 15.06%。验证损失由第 6 轮的 5.565 升至第 30 轮的 13.840，说明有明显的过拟合。最常见的小时错误是 1 点误判为 10 点（20 张），其次为 10 点误判为 11 点（17 张）。6 点召回率仅 9.1%。
 
@@ -229,6 +231,28 @@ $env:TMP = $env:TEMP
 
 第 24 轮精确答对 186 张，较基线增加 23 张，提高 2.13 个百分点。分针误差超过 15 分钟的样本减少至 304 张。6 点召回率升至 14.5%，仍然偏低，另有 20 张 1 点被预测为 10 点。预测整点 207 张，超过实际 113 张。尽管总体准确率提高，整点偏差加重，且同轮训练精确匹配率 99.87%，过拟合依然严重。
 
+**轻量模型对比**　使用 `configs/mobile.yaml` 的 MobileNetV3-Small 每轮平均约 77 秒。15 轮中第 12 轮精确答对 116 张，较标签平滑组少 70 张。该对比同时改变了骨干、分辨率、批量和轮数，不能将差异全部归因于网络结构。
+
+### 当前最佳模型与复现命令
+
+按验证精确匹配率选中 **ResNet18 标签平滑组第 24 轮**。最终配置为 `configs/smoothing.yaml` 继承 `configs/default.yaml`，输入 128×128，批量 16，种子 42，ImageNet 初始化，全量微调 30 轮，两个交叉熵系数均为 1，关闭分钟类别加权，标签平滑 0.1。优化器与增强沿用正式基线。精确匹配率未达到 85%，该权重用于当前阶段复现和后续推理开发。
+
+本机最佳文件为 `checkpoints/best.pth`，与 `checkpoints/smoothing/best.pth` 一致。SHA-256 为 `0eb45b8ab8353cc41b6c2a9c69123314412270ece448c2e045c2e204009f4871`。根目录下的 `checkpoints/last.pth` 对应该组第 30 轮。两个文件均被 Git 忽略，新检出项目需使用训练命令重建权重。只复现获选实验时，运行标签平滑命令即可，直接评估 `checkpoints/smoothing/best.pth`。
+
+在干净的工作目录完成数据准备后，按下列顺序可重跑四组实验并选模。已运行前文基线命令的用户可跳过第一条训练命令。
+
+```powershell
+$py = '.\.venv\Scripts\python.exe'
+& $py train.py --config configs/default.yaml
+& $py train.py --config configs/weighted.yaml
+& $py train.py --config configs/smoothing.yaml
+& $py train.py --config configs/mobile.yaml
+& $py scripts/select_best.py baseline weighted smoothing mobile
+& $py -m pytest -q tests
+```
+
+选模脚本首次运行时将基线保存到 `checkpoints/baseline/` 和 `results/baseline/`。随后核对四组断点、按轮指标和清单哈希，从每组最佳轮次中选出验证精确匹配率最高者，平分时优先选择参数中靠前的一组。两个根目录保留获选实验的副本，原实验的 `baseline/`、`weighted/`、`smoothing/`、`mobile/` 子目录均保留。`results/selection.json` 记录选择依据和权重校验值。
+
 ### 独立评估
 
 ```powershell
@@ -237,6 +261,15 @@ $env:TMP = $env:TEMP
 ```
 
 评估支持完整的 best、last 和本项目的裸 state_dict。裸权重请配合 `--config` 指定匹配配置。分钟误差图只比较分针，使用 `min(|d|, 60-|d|)`，与四项指标中跨小时的 ±5 分钟准确率分开计算。
+
+在四组训练结束并按验证集选定权重后，独立加载同一份 `checkpoints/best.pth` 得到以下结果。官方自测结果只用于报告，未参与训练、调参或选模。
+
+| 数据划分 | 精确答对 / 总数 | 损失 | 小时 | 分钟 | 精确匹配 | ±5 分钟 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 验证集复评 | 186 / 1,082 | 5.7621 | 36.41% | 22.92% | 17.19% | 26.16% |
+| TickTockVQA 官方自测 | 110 / 5,247 | 6.9366 | 16.22% | 6.73% | 2.10% | 6.96% |
+
+官方自测精确匹配率比验证集低 15.09 个百分点，表明当前模型在独立样本上的泛化能力有限。以上指标不能代表课程群尚未发布的无标签测试集成绩。
 
 ## 交付安排
 

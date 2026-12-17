@@ -46,9 +46,12 @@ def optimizer_for(model, cfg):
 
 
 def paths(run):
-    suffix = "" if run == "baseline" else run
     if not run.isidentifier():
         raise ValueError("Use a simple run name")
+    # Initially the baseline occupies the root. Once selection archives it,
+    # keep future baseline operations separate from the published winner.
+    archived = (ROOT / "checkpoints/baseline/last.pth").is_file()
+    suffix = "" if run == "baseline" and not archived else run
     return ROOT / "checkpoints" / suffix, ROOT / "results" / suffix
 
 

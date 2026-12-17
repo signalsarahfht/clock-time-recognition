@@ -1,0 +1,9 @@
+use_defaults: true
+model:
+  backbone: mobilenet_v3_small
+data:
+  size: 160
+  batch_size: 32
+training:
+  run: mobile
+  epochs: 15
