@@ -14,7 +14,22 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def load_config(path=ROOT / "configs" / "default.yaml"):
     with Path(path).open(encoding="utf-8") as stream:
-        return yaml.safe_load(stream)
+        cfg = yaml.safe_load(stream)
+    if not cfg.pop("use_defaults", False):
+        return cfg
+    # Store the resolved configuration in checkpoints, not a reference to a YAML file.
+    with (ROOT / "configs/default.yaml").open(encoding="utf-8") as stream:
+        base = yaml.safe_load(stream)
+    for key, value in cfg.items():
+        if key not in base:
+            raise ValueError(f"Unknown configuration key: {key}")
+        if isinstance(base[key], dict):
+            if not isinstance(value, dict) or value.keys() - base[key].keys():
+                raise ValueError(f"Invalid options for {key}: {value}")
+            base[key].update(value)
+        else:
+            base[key] = value
+    return base
 
 
 def seed_everything(seed, deterministic=True):
