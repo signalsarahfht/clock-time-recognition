@@ -16,6 +16,7 @@ def evaluate(path, split, config_path=None):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     if "config" in checkpoint:
         cfg = checkpoint["config"]
+        cfg["loss"].setdefault("label_smoothing", 0.0)
         if config_path and cfg != load_config(config_path):
             raise ValueError("Configuration differs from checkpoint")
         for key, expected in metadata(cfg).items():
@@ -34,7 +35,8 @@ def evaluate(path, split, config_path=None):
         samples = ClockDataset(ROOT / cfg["data"]["labels"]).samples
         criterion = build_loss(loss, samples)
     else:
-        criterion = ClockLoss(loss["hour_weight"], loss["minute_weight"], weights)
+        criterion = ClockLoss(loss["hour_weight"], loss["minute_weight"], weights,
+                              loss.get("label_smoothing", 0.0))
     epoch = checkpoint.get("epoch")
     del checkpoint
     ds = ClockDataset(ROOT / cfg["data"][f"{split}_labels"], size=cfg["data"]["size"])

@@ -156,6 +156,8 @@ def main():
     state = torch.load(args.resume, map_location="cpu", weights_only=True) if args.resume else None
     if state and "optimizer" not in state:
         parser.error("--resume requires last.pth with optimizer and scheduler")
+    if state:
+        state["config"]["loss"].setdefault("label_smoothing", 0.0)
     cfg = load_config(args.config) if args.config else (state["config"] if state else load_config())
     if state and cfg != state["config"]:
         parser.error("Configuration differs from the saved run")

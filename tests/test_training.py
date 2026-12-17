@@ -5,7 +5,7 @@ from torch import nn
 from torch.utils.data import TensorDataset
 
 from src.clock_recognition.engine import atomic_write, metadata, metrics, run_epoch
-from src.clock_recognition.losses import ClockLoss
+from src.clock_recognition.losses import ClockLoss, build_loss
 from src.clock_recognition.plots import diagnostic_counts, save_plots
 from src.clock_recognition.utils import ROOT, load_config, make_loader
 from train import EpochDataset, optimizer_for
@@ -16,6 +16,16 @@ def test_weighted_ablation():
     cfg["training"]["run"] = "weighted"
     cfg["loss"]["balance_minutes"] = True
     assert load_config(ROOT / "configs/weighted.yaml") == cfg
+
+
+def test_smoothing_ablation():
+    cfg = load_config()
+    cfg["training"]["run"] = "smoothing"
+    cfg["loss"]["label_smoothing"] = 0.1
+    assert load_config(ROOT / "configs/smoothing.yaml") == cfg
+    criterion = build_loss(cfg["loss"], [])
+    assert criterion.hour_ce.label_smoothing == criterion.minute_ce.label_smoothing == 0.1
+    assert criterion.minute_ce.weight is None
 
 
 def test_circular_boundaries():

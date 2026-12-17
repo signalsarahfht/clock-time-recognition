@@ -1,0 +1,5 @@
+use_defaults: true
+training:
+  run: smoothing
+loss:
+  label_smoothing: 0.1

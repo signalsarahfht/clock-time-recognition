@@ -20,6 +20,7 @@ loss:
   hour_weight: 1.0
   minute_weight: 1.0
   balance_minutes: false
+  label_smoothing: 0.0
   frequency_power: 0.5
 optimizer:
   backbone_lr: 0.0003
