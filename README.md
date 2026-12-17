@@ -4,7 +4,7 @@
 
 输入一张指针式钟表图片，输出 12 小时制时间，例如 `03:05`、`12:00`。推理使用本地训练的模型，不调用大模型 API 或时间识别服务。
 
-**当前进度**　已实现数据准备、查重、划分、Dataset、图像变换和数据测试。模型、训练、推理和正式交付物在后续阶段实现。
+**当前进度**　已实现数据准备、双头模型、损失、复现工具与 CPU 基准测试。全量训练、独立评估和正式推理在后续阶段实现。
 
 ## 项目结构
 
@@ -14,12 +14,13 @@
 | `scripts/prepare_data.py` | 读取官方数据、检查标注和划分验证集 |
 | `scripts/download_shards.py` | 网络不稳定时，分段续传同一版本的官方 Parquet |
 | `scripts/benchmark_loader.py` | 评估 CPU 上首批耗时和稳定吞吐量 |
-| `configs/` | 官方分片大小、SHA-256 校验值 |
+| `scripts/benchmark_model.py` | 两种骨干测速、单一时间与混合时间过拟合检查 |
+| `configs/` | 官方分片大小、SHA-256 校验值及模型实验参数 default.yaml |
 | `train.py`、`evaluate.py` | 训练、断点恢复、评估 |
 | `infer.py` | 从根目录运行，遍历测试文件夹并导出 CSV |
-| `tests/` | 标签转换、去重、数据集和划分完整性测试 |
+| `tests/` | 数据完整性、模型形状、权重加载、双头梯度和随机种子测试 |
 | `data/`、`checkpoints/`、`results/` | 本机数据、训练断点、评估记录与自测输出，排除在 Git 之外 |
-| `requirements.txt` | Python 3.10 数据阶段依赖 |
+| `requirements.txt` | Python 3.10 数据与模型阶段依赖 |
 | `demo/` | 推理演示视频，视频文件单独交付 |
 | `2413046_陶炫好.csv` | 正式无标签测试集发布后在根目录生成 |
 
@@ -110,6 +111,63 @@ train[2] hour=2 (int) minute=18 (int)
 测试包含真实图片抽样、类别范围、验证变换确定性、批次尺寸、清单与原始哈希记录核对、跨集合泄漏检查。预期输出 `24 passed`。测速输出含 `shape=(16, 3, 224, 224)`、`first_batch` 和 `steady`，仅测输入流水线。Windows 训练入口使用 `if __name__ == "__main__"` 保护多进程启动。
 
 本机 Core Ultra 5 125H、约 16 GB 内存，建议从 `batch_size=16, num_workers=2, persistent_workers=True, prefetch_factor=2, pin_memory=False` 开始。训练集开启 shuffle，验证和测试关闭。调试时用 `num_workers=0, persistent_workers=False`，省略 prefetch_factor。验证和测试使用确定性 Resize、张量转换、ImageNet 归一化。训练额外使用轻度颜色抖动，按 50% 概率将整幅图旋转 ±3° 以内并缩到 88%–94% 后补边。禁止翻转和随机裁切。
+
+## 双头模型与 CPU 实测
+
+### 模型和复现
+
+`ClockModel` 用 ImageNet-1K V1 初始化 torchvision 骨干，严格加载原始参数后移除分类层。ResNet18 取 512 维特征，MobileNetV3-Small 取 576 维特征。两个线性头分别使用 Kaiming 正态初始化和零偏置，返回形状为 `[B,12]` 和 `[B,60]` 的 logits。类别 0 表示 12 点。全量微调时 ResNet18 的总参数和可训练参数均为 11,213,448，MobileNetV3-Small 均为 968,552。
+
+权重由 torchvision 枚举指定的 PyTorch 官方地址获取，缓存于 `data/torch/hub/checkpoints/`。离线机器可将 [ResNet18](https://download.pytorch.org/models/resnet18-f37072fd.pth) 和 [MobileNetV3-Small](https://download.pytorch.org/models/mobilenet_v3_small-047dcff4.pth) 权重按原文件名复制到该目录。预训练加载失败会报错。训练数据仍仅取自 TickTockVQA。
+
+默认参数在 `configs/default.yaml`。损失为小时交叉熵乘 `hour_weight` 加分钟交叉熵乘 `minute_weight`，基线两个系数均为 1。分钟类别加权默认关闭。后续可单独开启 `loss.balance_minutes`，按整个训练清单计算每类权重 `max(1, count) ** (-frequency_power)`，再除以权重均值。默认指数 0.5，不读取验证或测试分布。
+
+固定种子 42，统一设置 Python、NumPy、PyTorch 和 DataLoader 生成器。每个 worker 按 PyTorch 分配的种子初始化 Python 与 NumPy。相同软件版本、线程数与硬件下启用确定性算法。计时受系统负载、温度和电源模式影响。
+
+```powershell
+$py = '.\.venv\Scripts\python.exe'
+& $py src/clock_recognition/model.py
+& $py scripts/benchmark_model.py --mode all
+& $py -m pytest -q tests/test_model.py
+```
+
+可单独选择 `--mode speed`、`--mode single` 或 `--mode mixed`。用 `--config` 指定另一份 YAML。测速和过拟合检查只使用训练清单，输出位于 `results/model/`，不生成用于正式推理的权重。
+
+### 性能预估表
+
+本机 Intel Core Ultra 5 125H，PyTorch 2.8.0 CPU，8 个计算线程，FP32，channels-last 内存格式。每组对真实训练批次先预热 2 步，再取 6 步中位数。前反向包括双交叉熵，完整计算步另含清梯度和 AdamW 更新。每轮按 `ceil(6128 / batch)` 步估算，末批按整批计。计时复用已载入的图像张量，不含数据加载、验证或保存断点。
+
+| 骨干 | 输入边长 | 批量 | 前反向 ms | 完整计算步 ms | 单轮分钟 | 30 轮小时 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ResNet18 | 128 | 16 | 573.90 | 624.34 | 3.99 | 1.99 |
+| ResNet18 | 128 | 32 | 1245.73 | 1310.84 | 4.19 | 2.10 |
+| ResNet18 | 160 | 16 | 825.64 | 866.72 | 5.53 | 2.77 |
+| ResNet18 | 160 | 32 | 1752.45 | 1920.24 | 6.14 | 3.07 |
+| ResNet18 | 224 | 16 | 1534.93 | 1668.63 | 10.65 | 5.33 |
+| ResNet18 | 224 | 32 | 4026.61 | 4255.61 | 13.62 | 6.81 |
+| MobileNetV3-Small | 128 | 16 | 335.40 | 361.23 | 2.31 | 1.15 |
+| MobileNetV3-Small | 128 | 32 | 664.54 | 698.96 | 2.24 | 1.12 |
+| MobileNetV3-Small | 160 | 16 | 458.71 | 488.60 | 3.12 | 1.56 |
+| MobileNetV3-Small | 160 | 32 | 543.46 | 586.40 | 1.88 | 0.94 |
+| MobileNetV3-Small | 224 | 16 | 438.12 | 467.93 | 2.99 | 1.49 |
+| MobileNetV3-Small | 224 | 32 | 737.37 | 767.50 | 2.46 | 1.23 |
+
+建议 CPU 基线从 ResNet18、128 像素、批量 16 开始。若验证集显示细指针难辨，再对比 160 像素、批量 16。算力受限时可试 MobileNetV3-Small、160 像素、批量 32。短测中部分大尺寸反而更快，需结合完整训练轮次复核。以上结果无法判断各方案的识别准确率。
+
+### 过拟合检查与训练预算
+
+从训练清单中以种子 42 无放回抽样。两次实验均重新加载 ImageNet ResNet18，采用 128 像素、批量 16、两个常驻 worker、等权损失。AdamW 的骨干学习率为 0.0003，两个头为 0.003，权重衰减 0.0001。为检查固定样本能否被记住，两次检查都关闭随机增强，训练前后在 eval 模式下复测同一批训练图。
+
+| 样本 | 轮数 | 初始损失 | 最终损失 | 精确匹配率 | 最终小时 / 分钟准确率 |
+| --- | ---: | ---: | ---: | --- | --- |
+| 256 张 10:10 图片 | 20 | 12.571267 | 0.000002 | 0% → 100% | 100% / 100% |
+| 64 张不同时间的图片 | 10 | 8.775418 | 0.000649 | 0% → 100% | 100% / 100% |
+
+固定时间任务可由常量预测通过，因此另测了 64 个互不相同的时间。两组结果只说明模型能够记忆训练样本，不能据此估计泛化准确率。运行 `python -m pytest -q tests` 共通过 36 项测试，包含预训练参数逐项比对、双头和骨干梯度、重复训练一步及双 worker 随机数复现。
+
+256 张同类图训练 20 轮共耗时 257.008 秒。排除首轮启动后，每轮 16 步的中位耗时为 11.845 秒，按全量每轮 383 步折算约 4.73 分钟、30 轮约 2.36 小时。该估计包含读取图片，不含正式训练的随机增强、验证和断点写入。预计 CPU 可完成 30 轮，正式训练时应依据首轮耗时修正预算。
+
+原始记录保存在 `results/model/cpu_steps.csv`、`single_smoke.csv` 和 `mixed_smoke.csv`。两个 `*_ids.csv` 文件可检查样本选择。上述文件仅保存在本地。
 
 ## 训练方案
 
