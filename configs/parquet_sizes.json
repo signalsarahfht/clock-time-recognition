@@ -1,0 +1,11 @@
+{
+  "test-00000-of-00004.parquet": 420478730,
+  "test-00001-of-00004.parquet": 309802094,
+  "test-00002-of-00004.parquet": 1002508069,
+  "test-00003-of-00004.parquet": 1253121322,
+  "train-00000-of-00005.parquet": 206411913,
+  "train-00001-of-00005.parquet": 120143846,
+  "train-00002-of-00005.parquet": 118948582,
+  "train-00003-of-00005.parquet": 131295647,
+  "train-00004-of-00005.parquet": 85900649
+}
