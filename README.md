@@ -4,7 +4,28 @@
 
 输入一张指针式钟表图片，输出 12 小时制时间，例如 `03:05`、`12:00`。推理使用本地训练的模型，不调用大模型 API 或时间识别服务。
 
-**当前进度**　已实现数据准备、双头模型、CPU 基准测试、正式训练、断点续训与独立评估。批量推理和正式交付物安排在后续阶段。
+**当前进度**　已完成训练、评估和 300 张批量推理自测。课程正式测试集发布后再生成最终提交文件。
+
+## 单图推理、批量提交与独立校验
+
+使用本机的 `checkpoints/best.pth`，可在 CPU 上离线推理。请在项目根目录执行。自测的 300 张图片按种子 42 从官方 test 预留的 525 张中选取，与第二轮训练隔离。此自测用于检查提交格式，与留出验证集有重合。
+
+```powershell
+$py = '.\.venv\Scripts\python.exe'
+& $py scripts/prepare_self_test.py
+& $py infer.py --image self_test/000000000338.jpg --ckpt checkpoints/best.pth
+& $py infer.py --input self_test --output results/self_test.csv --ckpt checkpoints/best.pth --batch 64
+& $py validate_csv.py --input self_test --csv results/self_test.csv
+```
+
+本次实测 300 张对应 300 行，独立校验退出码 0。批量模式递归处理 JPG、JPEG、PNG，忽略后缀大小写。按原始文件名排序，保留大小写和后缀。项目内官方 test 与 self_test 通过 `results/filename_map.csv` 还原 Windows 安全文件名。课程目录直接使用图片文件名。跨目录同名会报错。生成的临时 CSV 通过自检后才替换目标文件，坏图或权重错误会返回非零退出码。
+
+课程测试图片放在 `data/test/` 后执行以下两条命令。校验器检查 UTF-8 无 BOM 的严格表头、文件名集合、行数、空值、重复和时间格式，按行列出错误。
+
+```powershell
+& $py infer.py --input data/test --output '2413046_陶炫好.csv' --ckpt checkpoints/best.pth --batch 64
+& $py validate_csv.py --input data/test --csv '2413046_陶炫好.csv'
+```
 
 ## 项目结构
 

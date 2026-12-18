@@ -1,5 +1,6 @@
 # Local datasets, test images and generated outputs
 /data/
+/self_test/
 /checkpoints/
 /results/
 /runs/

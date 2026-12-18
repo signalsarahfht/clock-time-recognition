@@ -1,0 +1,95 @@
+"""Validate the complete image_id,pred_time submission, using only Python stdlib."""
+
+import argparse
+import csv
+import re
+import sys
+from pathlib import Path
+
+from src.clock_recognition.labels import storage_name
+
+ROOT = Path(__file__).resolve().parent
+HEADER = "image_id,pred_time"
+TIME = re.compile(r"(?:0[1-9]|1[0-2]):[0-5][0-9]")
+EXTENSIONS = {".jpg", ".jpeg", ".png"}
+
+
+def scan_images(folder):
+    folder = Path(folder).resolve()
+    if not folder.is_dir():
+        raise ValueError(f"图片目录不存在 {folder}")
+    reverse = {}
+    if folder in {(ROOT / "self_test").resolve(), (ROOT / "data/processed/images/test").resolve()}:
+        mapping = ROOT / "results/filename_map.csv"
+        if mapping.exists():
+            with mapping.open(encoding="utf-8", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    if row["local_name"] != storage_name(row["image_id"]):
+                        raise ValueError("本地图片名称映射不一致")
+                    reverse[row["local_name"]] = row["image_id"]
+    files, errors = {}, []
+    for p in folder.rglob("*"):
+        if p.is_file() and p.suffix.lower() in EXTENSIONS:
+            key = reverse.get(p.name, p.name)
+            if key in files:
+                errors.append(f"同名冲突 {files[key]} 和 {p}")
+            files[key] = p
+    if errors:
+        raise ValueError("\n".join(errors))
+    if not files:
+        raise ValueError(f"目录中没有 jpg/jpeg/png 图片 {folder}")
+    return dict(sorted(files.items()))
+
+
+def check_csv(path, images):
+    errors, seen = [], {}
+    count = 0
+    with Path(path).open(encoding="utf-8", newline="") as stream:
+        if stream.readline().removesuffix("\n").removesuffix("\r") != HEADER:
+            errors.append("第 1 行表头必须逐字符等于 " + HEADER)
+        reader = csv.reader(stream, strict=True)
+        while True:
+            line = reader.line_num + 2
+            try:
+                row = next(reader)
+            except StopIteration:
+                break
+            except csv.Error as exc:
+                errors.append(f"第 {line} 行 CSV 语法错误 {exc}")
+                continue
+            count += 1
+            if len(row) != 2:
+                errors.append(f"第 {line} 行列数为 {len(row)}，应为 2")
+            name, value = (row + ["", ""])[:2]
+            if not name.strip():
+                errors.append(f"第 {line} 行 image_id 为空")
+            elif name not in images:
+                errors.append(f"第 {line} 行图片名与原文件不符 {name!r}")
+            if name in seen:
+                errors.append(f"第 {line} 行 image_id 与第 {seen[name]} 行重复 {name!r}")
+            seen.setdefault(name, line)
+            if not TIME.fullmatch(value):
+                errors.append(f"第 {line} 行 pred_time 为空或不符合 01–12:00–59 范围 {value!r}")
+    if count != len(images):
+        errors.append(f"图片数 {len(images)} 与 CSV 数据行数 {count} 不一致")
+    errors.extend(f"缺少图片 {name!r}" for name in images if name not in seen)
+    if errors:
+        raise ValueError("\n".join(errors))
+    print(f"校验通过，图片数={len(images)}，CSV 数据行数={count}，无空值，无重复 image_id，文件名和时间格式均正确")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", required=True, type=Path)
+    parser.add_argument("--csv", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        check_csv(args.csv, scan_images(args.input))
+    except (ValueError, OSError, csv.Error) as exc:
+        print(f"校验失败\n{exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
