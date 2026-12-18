@@ -12,6 +12,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.clock_recognition.engine import atomic_write, save_json
+from src.clock_recognition.round2 import dominates, prefer, reference, scores
 
 RESULTS = ROOT / "results"
 WEIGHTS = ROOT / "checkpoints"
@@ -28,7 +29,7 @@ def load_summary(folder):
     return json.loads((folder / "metrics_summary.json").read_text(encoding="utf-8"))
 
 
-def publish(runs):
+def publish(runs, round2=False):
     if any(not name.isidentifier() for name in runs):
         raise ValueError("Invalid experiment name")
     if not (WEIGHTS / "baseline/last.pth").exists():
@@ -42,6 +43,10 @@ def publish(runs):
         for name in ("best.pth", "last.pth"):
             copy_file(WEIGHTS / name, WEIGHTS / "baseline" / name)
     trials = {}
+    if round2:
+        floor = reference()
+        trials["smoothing"] = floor
+        winner = "smoothing"
     hashes = None
     for run in runs:
         report = load_summary(RESULTS / run)
@@ -54,11 +59,23 @@ def publish(runs):
                 or report["config"] != model["config"] or report["best"]["epoch"] != model["epoch"]
                 or model["val"] != report["best"]["val"] or last["history"] != report["history"]
                 or any(r["val"]["samples"] != 1082 for r in report["history"])
-                or model["val"]["exact"] != max(r["val"]["exact"] for r in report["history"])):
+                or bool(model["config"]["training"].get("merged")) != round2):
             raise ValueError(f"Inconsistent or incomplete experiment: {run}")
-        trials[run] = report["best"]["val"]["exact"]
+        if round2:
+            if (tuple(model["floor"]) != floor or model["val2"] != report["best"]["val2"]
+                    or any(r["val2"]["samples"] != 525 or r["train"]["samples"] != 10850
+                           or prefer(r, report["best"], floor) for r in report["history"])):
+                raise ValueError(f"Invalid dual validation history: {run}")
+            trials[run] = scores(report["best"])
+            if dominates(trials[run], trials[winner]):
+                winner = run
+        else:
+            if model["val"]["exact"] != max(r["val"]["exact"] for r in report["history"]):
+                raise ValueError(f"Invalid best epoch: {run}")
+            trials[run] = report["best"]["val"]["exact"]
         del last, model
-    winner = max(trials, key=trials.get)
+    if not round2:
+        winner = max(trials, key=trials.get)
     for name in ("best.pth", "last.pth"):
         copy_file(WEIGHTS / winner / name, WEIGHTS / name)
     for name in REPORTS:
@@ -71,5 +88,7 @@ def publish(runs):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--round2", action="store_true", help="Require non-regression on val1 and val2")
     parser.add_argument("runs", nargs="+", help="Completed experiments in tie-break order")
-    publish(parser.parse_args().runs)
+    args = parser.parse_args()
+    publish(args.runs, args.round2)

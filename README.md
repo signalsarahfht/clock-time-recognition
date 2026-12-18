@@ -191,7 +191,7 @@ $py = '.\.venv\Scripts\python.exe'
 
 原始记录保存在 `results/model/cpu_steps.csv`、`single_smoke.csv` 和 `mixed_smoke.csv`。两个 `*_ids.csv` 文件可检查样本选择。上述文件仅保存在本地。
 
-## 正式训练与复现
+## 第一轮正式训练与复现
 
 从项目根目录运行以下 PowerShell 命令。复现前请先完成数据准备，保持三个清单不变。初次训练需使用没有同名断点的目录。已完成的实验保留在本机，直接使用评估命令即可。为保护已有训练成果，新实验请在配置副本中指定新的 `training.run` 名称。
 
@@ -291,6 +291,55 @@ $py = '.\.venv\Scripts\python.exe'
 | TickTockVQA 官方自测 | 110 / 5,247 | 6.9366 | 16.22% | 6.73% | 2.10% | 6.96% |
 
 官方自测精确匹配率比验证集低 15.09 个百分点，表明当前模型在独立样本上的泛化能力有限。以上指标不能代表课程群尚未发布的无标签测试集成绩。
+
+## 第二轮分布诊断与双验证
+
+### 评估复核
+
+第一轮的验证集精确匹配率 17.19%，官方 test 仅 2.10%。对照 300 张流程自测图片的官方 Parquet 字节及标签，均一致。抽查 5 张预测正确和 15 张预测错误的原图，Dataset 和推理脚本解码结果全部一致。未发现系统性的文件名或小时映射错误。例如带双引号原名的黑白影视帧显示 04:00，模型预测 11:00，分钟正确但小时错误。极小表盘和遮挡样本难以目测到分钟。
+
+原训练清单的来源为 CC12M、SBU、VisualGenome 和 ImageNet，官方 test 的来源为 coco2017、OpenImages 和 ClockMovies，三者均未在训练清单中出现。长边中位数分别为 512 和 1,024 像素。各随机抽 30 张后，训练侧目测为实景照片的有 16 张，另有商品合成、立体渲染和插画。官方 test 有 29 张实景或影视画面，常见远景、透视、夜景和小表盘。整点比例由 11.03% 降到 6.23%。这些现象支持分布差异的判断，也有训练集过拟合，尚无法定量区分两者的贡献。
+
+详细数据见 [分布报告](results/distribution_report.md)。在第一轮权重与对应流程自测 CSV 配套时运行 `& $py scripts/audit_distribution.py` 可复核抽样及原始记录。抽样图、原图和标签清单均留本机。
+
+### 训练边界与实验设计
+
+按本项目第二轮安排，课程正式测试集为另行发布的 1,000 张无标签图片，完全不参与训练或选模。仅将指定 TickTockVQA 内带标注的官方 test 重新划分。原图文件名排序后以种子 42 无放回留出 525 张作为 val2，余下 4,722 张与原训练集 6,128 张合并，共 10,850 张。val1 仍是原验证集 1,082 张。四份清单已检查官方哈希及 RGB 像素哈希，无完全相同的图片跨集合。仅从图片像素学习，文件名不用作特征。
+
+**合并训练改变了官方 test 的用途。** 对合并模型而言，全量 5,247 张中有 4,722 张在训练内。该分数只作流程复测，不能作为独立泛化成绩。val2 也参与选模，300 张 self_test 是其子集。第一轮的官方独立自测记录保留，不与第二轮全量分数直接比较。
+
+三组均使用新的 ImageNet 初始化、双头 ResNet18、0.1 标签平滑和批量 16。各组每轮完整评估 val1 和 val2，两个精确匹配率分别记录，不混合计数。
+
+| 实验 | 与 B1 的差异 | 轮数 | val1 精确匹配 | val2 精确匹配 |
+| --- | --- | ---: | ---: | ---: |
+| 第一轮参考 | 仅原训练集，128px | 30 | 17.19%（186/1082） | 3.24%（17/525） |
+| B1 | 合并训练，128px | 30 | 待训练 | 待训练 |
+| B2 | 224px，首轮完整测速 | 30 或 15–20 | 待训练 | 待训练 |
+| B3 | 128px，强化正则 | 30 | 待训练 | 待训练 |
+
+B2 将首轮训练及双验证耗时乘 30。若超过 8 小时，优先选择 20 轮，20 轮仍超预算时选择 15 轮。首轮使用相同初始学习率，在第一次余弦更新前确定总周期。B3 的 AdamW 权重衰减从 0.0001 提高到 0.001，增强颜色抖动，以 60% 概率补边、旋转至多 10° 并在补边图上用面积比例 0.96–1.00 的 RandomResizedCrop。验证与推理预处理不变。
+
+各组优先保留两个精确匹配率均不低于参考且至少一个提高的轮次，合格轮次按两项等权均值选优。若无合格轮次，仅保存均值最佳的诊断断点。最终从第一轮参考开始按 B1、B2、B3 顺序比较，只有两项均不低于当前候选且至少一项提高才替换，平分保留原模型。输出各自在 `checkpoints/b1/`、`results/b1/` 等子目录。每组的 `val2/` 子目录另存对应的图表与误差诊断。
+
+```powershell
+$py = '.\.venv\Scripts\python.exe'
+& $py scripts/prepare_round2.py
+& $py evaluate.py --ckpt checkpoints/smoothing/best.pth --split val2 --output results/round2/reference_val2.json
+& $py train.py --config configs/b1.yaml
+& $py train.py --config configs/b2.yaml
+& $py train.py --config configs/b3.yaml
+```
+
+以上命令按顺序在各自实验开始时运行，中断后仅运行对应的 `& $py train.py --resume checkpoints/b1/last.pth` 等续训命令。三组都完成后再执行下列步骤。
+
+```powershell
+& $py scripts/select_best.py --round2 b1 b2 b3
+& $py evaluate.py --ckpt checkpoints/best.pth --split val --output results/round2/val1.json
+& $py evaluate.py --ckpt checkpoints/best.pth --split val2 --output results/round2/val2.json
+& $py evaluate.py --ckpt checkpoints/best.pth --split official_test --output results/round2/full_official.json
+& $py infer.py --input self_test --output results/self_test.csv --ckpt checkpoints/best.pth --batch 64
+& $py validate_csv.py --input self_test --csv results/self_test.csv
+```
 
 ## 交付安排
 

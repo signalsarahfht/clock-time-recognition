@@ -1,0 +1,9 @@
+use_defaults: true
+training:
+  run: b2
+  merged: true
+  budget_hours: 8
+data:
+  size: 224
+loss:
+  label_smoothing: 0.1

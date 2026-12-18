@@ -14,6 +14,7 @@ from torch.utils.data import Dataset
 from src.clock_recognition.dataset import ClockDataset
 from src.clock_recognition.engine import atomic_write, device_for, make_model, metadata, run_epoch, save_json
 from src.clock_recognition.losses import build_loss
+from src.clock_recognition.round2 import EXTRA, VAL2, budget_epochs, combined, prefer, reference
 from src.clock_recognition.utils import ROOT, load_config, make_loader, seed_everything
 
 
@@ -80,13 +81,22 @@ def train(cfg, state=None, until=None):
     if (train_path.resolve() != (ROOT / "data/processed/labels_train.csv").resolve()
             or val_path.resolve() != (ROOT / "data/processed/labels_val.csv").resolve()):
         raise ValueError("Only the agreed training and validation manifests can be used for fitting")
-    hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in (train_path, val_path)]
+    merged = t.get("merged", False)
+    manifests = [train_path, val_path] + ([EXTRA, VAL2] if merged else [])
+    hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in manifests]
     if state is not None and hashes != state["manifest_hashes"]:
         raise ValueError("Manifest changed since the checkpoint")
-    train_ds = ClockDataset(train_path, train=d["augment"], size=d["size"])
+    train_ds = ClockDataset(train_path, train=d["augment"], size=d["size"], strong=d.get("strong", False))
     val_ds = ClockDataset(val_path, size=d["size"])
     if (len(train_ds), len(val_ds)) != (6128, 1082):
         raise ValueError("Unexpected training or validation count")
+    if merged:
+        train_ds, val2_ds = combined(train_ds, d)
+        validation2 = make_loader(val2_ds, cfg, shuffle=False)
+        floor = reference()
+        if state and tuple(state["floor"]) != floor:
+            raise ValueError("Reference scores changed since checkpoint")
+        log(f"val2={len(val2_ds)} reference={floor}")
     wrapped = EpochDataset(train_ds, cfg["seed"])
     training = make_loader(wrapped, cfg, shuffle=True)
     validation = make_loader(val_ds, cfg, shuffle=False)
@@ -97,12 +107,14 @@ def train(cfg, state=None, until=None):
         optimizer, T_max=total, eta_min=t["eta_min"])
     scaler = torch.amp.GradScaler("cuda", enabled=t["amp"] and device.type == "cuda")
     history, best, best_rows, start_epoch = [], None, None, 1
+    best_rows2 = None
     if state:
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
         if scaler.is_enabled() and state["scaler"]:
             scaler.load_state_dict(state["scaler"])
         history, best, best_rows = state["history"], state["best"], state["best_rows"]
+        best_rows2 = state.get("best_rows2")
         start_epoch = state["epoch"] + 1
         if scheduler.last_epoch != start_epoch - 1 or len(history) != start_epoch - 1:
             raise ValueError("Inconsistent checkpoint epoch")
@@ -114,6 +126,8 @@ def train(cfg, state=None, until=None):
     if stop < start_epoch - 1:
         raise ValueError("Requested stop is before the resumed checkpoint")
     for epoch in range(start_epoch, stop + 1):
+        if epoch > total:
+            break
         start = perf_counter()
         seed = cfg["seed"] + epoch
         seed_everything(seed, cfg["deterministic"])
@@ -124,27 +138,50 @@ def train(cfg, state=None, until=None):
         train_stats, _ = run_epoch(model, training, criterion, cfg, device,
                                    optimizer=optimizer, scaler=scaler, log=log)
         val_stats, rows = run_epoch(model, validation, criterion, cfg, device, log=log)
+        record = dict(epoch=epoch, lr=rates, train=train_stats, val=val_stats)
+        if merged:
+            log(f"epoch={epoch} val2")
+            record["val2"], rows2 = run_epoch(model, validation2, criterion, cfg, device, log=log)
+        record["seconds"] = perf_counter() - start
+        if epoch == 1 and t.get("budget_hours"):
+            estimate = total * record["seconds"] / 3600
+            total = budget_epochs(total, record["seconds"], t["budget_hours"])
+            log(f"first epoch projection={estimate:.2f}h, cosine_T_max={total}")
+            # Epoch one used the initial LR, so the first scheduler step can
+            # already use the measured budget without restarting the optimizer.
+            scheduler.T_max = t["epochs"] = total
+            stop = min(stop, total)
         scheduler.step()
-        record = dict(epoch=epoch, lr=rates, train=train_stats, val=val_stats,
-                      seconds=perf_counter()-start)
         history.append(record)
         weights = dict(model=model.state_dict(), config=cfg, epoch=epoch,
                        val=val_stats, manifest_hashes=hashes, **metadata(cfg),
                        minute_weights=criterion.minute_ce.weight)
-        if best is None or val_stats["exact"] > best["val"]["exact"]:
+        if merged:
+            weights.update(val2=record["val2"], floor=floor)
+            better = prefer(record, best, floor)
+        else:
+            better = best is None or val_stats["exact"] > best["val"]["exact"]
+        if better:
             best, best_rows = record, rows
+            if merged:
+                best_rows2 = rows2
             atomic_write(ckpt / "best.pth", lambda f: torch.save(weights, f))
         last = dict(**weights, optimizer=optimizer.state_dict(), scheduler=scheduler.state_dict(),
-                    scaler=scaler.state_dict(), history=history, best=best, best_rows=best_rows)
+                    scaler=scaler.state_dict(), history=history, best=best, best_rows=best_rows,
+                    best_rows2=best_rows2)
         atomic_write(ckpt / "last.pth", lambda f: torch.save(last, f))
         summary = dict(config=cfg, history=history, best=best, epochs_completed=epoch,
-                       complete=epoch == total, best_path=str((ckpt / "best.pth").relative_to(ROOT)))
+                       complete=epoch == total, best_path=os.path.relpath(ckpt / "best.pth", ROOT))
         save_json(out / "metrics_summary.json", summary)
         log(json.dumps(record, allow_nan=False))
         log(f"saved epoch={epoch} best={best['epoch']} val_exact={best['val']['exact']:.4%}")
     if stop == total:
         from src.clock_recognition.plots import save_plots
         save_plots(out, history, best_rows, best["epoch"])
+        if merged:
+            (out / "val2").mkdir(exist_ok=True)
+            save_plots(out / "val2", [dict(r, val=r["val2"]) for r in history],
+                       best_rows2, best["epoch"])
         log(f"FINISHED best_epoch={best['epoch']} val={best['val']}")
     else:
         log(f"PAUSED after epoch={stop}, continue with --resume {ckpt / 'last.pth'}")
@@ -161,6 +198,9 @@ def main():
         parser.error("--resume requires last.pth with optimizer and scheduler")
     if state:
         state["config"]["loss"].setdefault("label_smoothing", 0.0)
+        state["config"]["data"].setdefault("strong", False)
+        state["config"]["training"].setdefault("merged", False)
+        state["config"]["training"].setdefault("budget_hours", None)
     cfg = load_config(args.config) if args.config else (state["config"] if state else load_config())
     if state and cfg != state["config"]:
         parser.error("Configuration differs from the saved run")

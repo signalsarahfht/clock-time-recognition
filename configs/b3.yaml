@@ -1,0 +1,10 @@
+use_defaults: true
+training:
+  run: b3
+  merged: true
+data:
+  strong: true
+loss:
+  label_smoothing: 0.1
+optimizer:
+  weight_decay: 0.001

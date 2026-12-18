@@ -2,7 +2,8 @@
 /data/
 /self_test/
 /checkpoints/
-/results/
+/results/*
+!/results/distribution_report.md
 /runs/
 *.parquet
 *.jpg

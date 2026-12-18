@@ -17,6 +17,9 @@ def evaluate(path, split, config_path=None):
     if "config" in checkpoint:
         cfg = checkpoint["config"]
         cfg["loss"].setdefault("label_smoothing", 0.0)
+        cfg["data"].setdefault("strong", False)
+        cfg["training"].setdefault("merged", False)
+        cfg["training"].setdefault("budget_hours", None)
         if config_path and cfg != load_config(config_path):
             raise ValueError("Configuration differs from checkpoint")
         for key, expected in metadata(cfg).items():
@@ -39,18 +42,22 @@ def evaluate(path, split, config_path=None):
                               loss.get("label_smoothing", 0.0))
     epoch = checkpoint.get("epoch")
     del checkpoint
-    ds = ClockDataset(ROOT / cfg["data"][f"{split}_labels"], size=cfg["data"]["size"])
-    if len(ds) != {"val": 1082, "official_test": 5247}[split]:
+    manifest = ("data/processed/labels_val2.csv" if split == "val2"
+                else cfg["data"][f"{split}_labels"])
+    folder = ROOT / "data/processed/images/test" if split == "val2" else None
+    ds = ClockDataset(ROOT / manifest, image_dir=folder, size=cfg["data"]["size"])
+    if len(ds) != {"val": 1082, "val2": 525, "official_test": 5247}[split]:
         raise ValueError(f"Unexpected number of {split} examples")
     loader = make_loader(ds, cfg, shuffle=False)
     stats, _ = run_epoch(model, loader, criterion.to(device), cfg, device)
-    return dict(checkpoint=str(path), epoch=epoch, split=split, **stats)
+    overlap = 4722 if cfg["training"].get("merged") and split == "official_test" else 0
+    return dict(checkpoint=str(path), epoch=epoch, split=split, training_overlap=overlap, **stats)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ckpt", type=Path, required=True)
-    parser.add_argument("--split", choices=["val", "official_test"], default="val")
+    parser.add_argument("--split", choices=["val", "val2", "official_test"], default="val")
     parser.add_argument("--config", type=Path, help="Configuration for a bare state dict")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()

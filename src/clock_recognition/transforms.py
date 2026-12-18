@@ -7,11 +7,21 @@ MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
 
-def build_transforms(train=False, size=224):
+def build_transforms(train=False, size=224, strong=False):
     if size <= 0:
         raise ValueError("size must be positive")
     ops = [T.Resize((size, size), antialias=True)]
-    if train:
+    if train and strong:
+        # Pad before rotating/cropping so the crop mostly removes padding.
+        fill = tuple(round(255 * v) for v in MEAN)
+        ops.extend([
+            T.ColorJitter(brightness=0.30, contrast=0.30, saturation=0.20),
+            T.RandomApply([T.Pad(round(size * 0.14), fill=fill),
+                           T.RandomRotation(10, interpolation=InterpolationMode.BILINEAR, fill=fill),
+                           T.RandomResizedCrop(size, scale=(0.96, 1.0), ratio=(0.98, 1.02),
+                                               antialias=True)], p=0.6),
+        ])
+    elif train:
         # At +/- 3 degrees, scale <= .94 keeps even the corners inside.
         ops.extend([
             T.ColorJitter(brightness=0.15, contrast=0.15, saturation=0.1),

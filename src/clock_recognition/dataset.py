@@ -13,13 +13,13 @@ from .transforms import build_transforms
 class ClockDataset(Dataset):
     """Each sample is (normalized RGB tensor, hour class, minute class)."""
 
-    def __init__(self, labels, image_dir=None, *, train=False, size=224):
+    def __init__(self, labels, image_dir=None, *, train=False, size=224, strong=False):
         labels = Path(labels)
         if image_dir is None:
             split = "test" if labels.name == "labels_official_test.csv" else "train"
             image_dir = labels.parent / "images" / split
         self.image_dir = Path(image_dir)
-        self.transform = build_transforms(train=train, size=size)
+        self.transform = build_transforms(train=train, size=size, strong=strong)
         self.samples = []
         seen = set()
         with labels.open(encoding="utf-8-sig", newline="") as stream:

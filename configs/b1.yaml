@@ -1,0 +1,6 @@
+use_defaults: true
+training:
+  run: b1
+  merged: true
+loss:
+  label_smoothing: 0.1
