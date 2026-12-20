@@ -336,6 +336,8 @@ $py = '.\.venv\Scripts\python.exe'
 
 每组先按本文开头的批量命令指定该组最佳权重和独立 CSV，再用 `validate_csv.py` 核验。若裁剪组胜出，选模脚本会在覆盖根目录权重前重新执行 300 张推理与校验，记录 `results/b2_crop/crop_acceptance.json` 中的权重及 CSV 摘要，验收失败即中止发布。
 
+本机可用 `python scripts/night_round2.py --through b2_crop` 串行完成截至指定组的训练、双验证复评、300 张 CSV 验收和选模。可选终点按顺序为 `b1`、`b2_crop`、`b2`、`b3`。每组的 `night_summary.json` 记录耗时、摘要及候选变化。已有验收记录的组核对文件摘要后跳过，未完成的组从最近完整断点续训。仅在没有其他训练或队列运行时使用。此脚本按本次实验安排在北京时间 2026 年 12 月 24 日零时后停止启动新训练。后续复现实验可使用下方独立命令。
+
 ```powershell
 $py = '.\.venv\Scripts\python.exe'
 & $py scripts/prepare_round2.py
