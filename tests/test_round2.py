@@ -24,7 +24,7 @@ def test_gate_and_budget():
     assert [budget_epochs(30, t, 8) for t in [960, 1000, 1500]] == [30, 20, 15]
 
 
-@pytest.mark.parametrize("run", ["b1", "b2", "b3"])
+@pytest.mark.parametrize("run", ["b1", "b2_crop", "b2", "b3"])
 def test_real_round2_step(run):
     if not (DATA / "labels_val2.csv").exists():
         pytest.skip("Run scripts/prepare_round2.py first")
@@ -32,14 +32,16 @@ def test_real_round2_step(run):
     seed_everything(cfg["seed"])
     torch.set_num_threads(4)
     d = cfg["data"]
-    train1 = ClockDataset(ROOT / d["labels"], train=True, size=d["size"], strong=d["strong"])
+    assert d["dial_crop"] == (run == "b2_crop")
+    train1 = ClockDataset(ROOT / d["labels"], train=True, size=d["size"], strong=d["strong"],
+                          dial_crop=d["dial_crop"])
     ds, val = combined(train1, d)
     assert len(ds) == 10850 and len(val) == 525
     if (ROOT / "self_test").exists():
         assert set(scan_images(ROOT / "self_test")) <= {n for n, _, _ in val.samples}
     assert cfg["training"]["merged"] and cfg["loss"]["label_smoothing"] == 0.1
     assert d["strong"] == (run == "b3")
-    assert d["size"] == (224 if run == "b2" else 128)
+    assert d["size"] == (224 if run.startswith("b2") else 128)
     assert cfg["optimizer"]["weight_decay"] == (0.001 if run == "b3" else 0.0001)
     device = torch.device("cpu")
     model = make_model(cfg, device)
@@ -49,7 +51,7 @@ def test_real_round2_step(run):
     loss, _ = run_epoch(model, train_batch, criterion, cfg, device, optimizer=opt,
                         scaler=torch.amp.GradScaler("cuda", enabled=False))
     assert loss["samples"] == 4
-    for dataset in (ClockDataset(ROOT / d["val_labels"], size=d["size"]), val):
+    for dataset in (ClockDataset(ROOT / d["val_labels"], size=d["size"], dial_crop=d["dial_crop"]), val):
         metrics, rows = run_epoch(model, DataLoader(Subset(dataset, [0, 1]), batch_size=2),
                                   criterion, cfg, device)
         assert metrics["samples"] == 2 and rows.shape == (2, 4)

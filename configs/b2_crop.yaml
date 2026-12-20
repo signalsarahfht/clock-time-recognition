@@ -1,0 +1,10 @@
+use_defaults: true
+training:
+  run: b2_crop
+  merged: true
+  budget_hours: 8
+data:
+  size: 224
+  dial_crop: true
+loss:
+  label_smoothing: 0.1

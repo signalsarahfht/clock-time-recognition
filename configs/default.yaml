@@ -14,7 +14,7 @@ data:
   prefetch_factor: 2
   augment: true
   strong: false
-  strong: false
+  dial_crop: false
 model:
   backbone: resnet18
   pretrained: true
@@ -30,8 +30,6 @@ optimizer:
   weight_decay: 0.0001
   max_norm: 5.0
 training:
-  merged: false
-  budget_hours: null
   merged: false
   budget_hours: null
   epochs: 30

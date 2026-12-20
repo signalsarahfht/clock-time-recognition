@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.clock_recognition.engine import atomic_write, save_json
 from src.clock_recognition.round2 import dominates, prefer, reference, scores
+from validate_csv import check_csv, scan_images
 
 RESULTS = ROOT / "results"
 WEIGHTS = ROOT / "checkpoints"
@@ -27,6 +28,25 @@ def copy_file(source, dest):
 
 def load_summary(folder):
     return json.loads((folder / "metrics_summary.json").read_text(encoding="utf-8"))
+
+
+def verify_crop(run):
+    """Run the real predictor before replacing any published artifacts."""
+    from infer import export, load_predictor
+
+    weights = WEIGHTS / run / "best.pth"
+    output = RESULTS / run / "self_test.csv"
+    files = scan_images(ROOT / "self_test")
+    if len(files) != 300:
+        raise ValueError("Crop publication requires 300 self_test images")
+    digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+    export(files, output, load_predictor(weights), 64)
+    check_csv(output, files)
+    if digest != hashlib.sha256(weights.read_bytes()).hexdigest():
+        raise ValueError("Checkpoint changed during self_test")
+    save_json(RESULTS / run / "crop_acceptance.json", dict(
+        run=run, images=len(files), checkpoint_sha256=digest,
+        csv_sha256=hashlib.sha256(output.read_bytes()).hexdigest()))
 
 
 def publish(runs, round2=False):
@@ -76,6 +96,8 @@ def publish(runs, round2=False):
         del last, model
     if not round2:
         winner = max(trials, key=trials.get)
+    if load_summary(RESULTS / winner)["config"]["data"].get("dial_crop"):
+        verify_crop(winner)
     for name in ("best.pth", "last.pth"):
         copy_file(WEIGHTS / winner / name, WEIGHTS / name)
     for name in REPORTS:

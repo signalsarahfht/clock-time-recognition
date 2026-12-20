@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 
 from PIL import Image, ImageOps
+import torch
 from torch.utils.data import Dataset
 
 from .labels import storage_name
@@ -13,13 +14,13 @@ from .transforms import build_transforms
 class ClockDataset(Dataset):
     """Each sample is (normalized RGB tensor, hour class, minute class)."""
 
-    def __init__(self, labels, image_dir=None, *, train=False, size=224, strong=False):
+    def __init__(self, labels, image_dir=None, *, train=False, size=224, strong=False, dial_crop=False):
         labels = Path(labels)
         if image_dir is None:
             split = "test" if labels.name == "labels_official_test.csv" else "train"
             image_dir = labels.parent / "images" / split
         self.image_dir = Path(image_dir)
-        self.transform = build_transforms(train=train, size=size, strong=strong)
+        self.transform = build_transforms(train=train, size=size, strong=strong, dial_crop=dial_crop)
         self.samples = []
         seen = set()
         with labels.open(encoding="utf-8-sig", newline="") as stream:
@@ -37,12 +38,18 @@ class ClockDataset(Dataset):
                 self.samples.append((name, h % 12, m))
         if not self.samples:
             raise ValueError(f"{labels}: empty manifest")
+        # Each sample is read once per epoch, possibly by different workers.
+        self.boxes = (torch.zeros((len(self.samples), 4), dtype=torch.int32).share_memory_()
+                      if dial_crop else None)
 
     def __len__(self):
         return len(self.samples)
 
     def __getitem__(self, index):
         name, h, m = self.samples[index]
-        with Image.open(self.image_dir / storage_name(name)) as image:
+        path = self.image_dir / storage_name(name)
+        with Image.open(path) as image:
             rgb = ImageOps.exif_transpose(image).convert("RGB")
+        if self.boxes is not None:
+            rgb._dial_box = self.boxes[index]
         return self.transform(rgb), h, m

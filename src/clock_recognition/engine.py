@@ -28,9 +28,14 @@ def save_json(path, obj):
 
 
 def metadata(cfg):
+    options = {}
+    if cfg["data"].get("dial_crop", False):
+        from .dial import VERSION, MARGIN
+        options["dial_crop"] = dict(version=VERSION, margin=MARGIN, fallback="center_square")
     return dict(class_map={"hour": [12, *range(1, 12)], "minute": list(range(60))},
                 preprocess=dict(size=cfg["data"]["size"], mode="RGB", exif_transpose=True,
-                                resize="bilinear", antialias=True, mean=list(MEAN), std=list(STD)))
+                                resize="bilinear", antialias=True, mean=list(MEAN), std=list(STD),
+                                **options))
 
 
 def device_for(cfg):

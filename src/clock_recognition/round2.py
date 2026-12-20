@@ -15,9 +15,10 @@ VAL2 = DATA / "labels_val2.csv"
 
 
 def combined(original, cfg):
+    crop = cfg.get("dial_crop", False)
     extra = ClockDataset(EXTRA, DATA / "images/test", train=cfg["augment"],
-                         size=cfg["size"], strong=cfg.get("strong", False))
-    val2 = ClockDataset(VAL2, DATA / "images/test", size=cfg["size"])
+                         size=cfg["size"], strong=cfg.get("strong", False), dial_crop=crop)
+    val2 = ClockDataset(VAL2, DATA / "images/test", size=cfg["size"], dial_crop=crop)
     with (DATA / "labels_official_test.csv").open(encoding="utf-8", newline="") as stream:
         all_rows = {r["image_id"]: (int(r["hour"]) % 12, int(r["minute"])) for r in csv.DictReader(stream)}
     reserved = set(random.Random(42).sample(sorted(all_rows), 525))

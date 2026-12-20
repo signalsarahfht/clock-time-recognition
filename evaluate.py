@@ -18,6 +18,7 @@ def evaluate(path, split, config_path=None):
         cfg = checkpoint["config"]
         cfg["loss"].setdefault("label_smoothing", 0.0)
         cfg["data"].setdefault("strong", False)
+        cfg["data"].setdefault("dial_crop", False)
         cfg["training"].setdefault("merged", False)
         cfg["training"].setdefault("budget_hours", None)
         if config_path and cfg != load_config(config_path):
@@ -45,7 +46,8 @@ def evaluate(path, split, config_path=None):
     manifest = ("data/processed/labels_val2.csv" if split == "val2"
                 else cfg["data"][f"{split}_labels"])
     folder = ROOT / "data/processed/images/test" if split == "val2" else None
-    ds = ClockDataset(ROOT / manifest, image_dir=folder, size=cfg["data"]["size"])
+    ds = ClockDataset(ROOT / manifest, image_dir=folder, size=cfg["data"]["size"],
+                      dial_crop=cfg["data"].get("dial_crop", False))
     if len(ds) != {"val": 1082, "val2": 525, "official_test": 5247}[split]:
         raise ValueError(f"Unexpected number of {split} examples")
     loader = make_loader(ds, cfg, shuffle=False)

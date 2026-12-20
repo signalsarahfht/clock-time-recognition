@@ -86,8 +86,10 @@ def train(cfg, state=None, until=None):
     hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in manifests]
     if state is not None and hashes != state["manifest_hashes"]:
         raise ValueError("Manifest changed since the checkpoint")
-    train_ds = ClockDataset(train_path, train=d["augment"], size=d["size"], strong=d.get("strong", False))
-    val_ds = ClockDataset(val_path, size=d["size"])
+    crop = d.get("dial_crop", False)
+    train_ds = ClockDataset(train_path, train=d["augment"], size=d["size"],
+                            strong=d.get("strong", False), dial_crop=crop)
+    val_ds = ClockDataset(val_path, size=d["size"], dial_crop=crop)
     if (len(train_ds), len(val_ds)) != (6128, 1082):
         raise ValueError("Unexpected training or validation count")
     if merged:
@@ -199,6 +201,9 @@ def main():
     if state:
         state["config"]["loss"].setdefault("label_smoothing", 0.0)
         state["config"]["data"].setdefault("strong", False)
+        state["config"]["data"].setdefault("dial_crop", False)
+        if state["config"]["data"]["dial_crop"] and state["preprocess"] != metadata(state["config"])["preprocess"]:
+            parser.error("Dial preprocessing differs from checkpoint")
         state["config"]["training"].setdefault("merged", False)
         state["config"]["training"].setdefault("budget_hours", None)
     cfg = load_config(args.config) if args.config else (state["config"] if state else load_config())

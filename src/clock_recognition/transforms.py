@@ -1,4 +1,4 @@
-"""Keep the whole dial. No horizontal/vertical flips or random crops."""
+"""Apply any deterministic dial crop before resizing and augmentation."""
 
 from torchvision import transforms as T
 from torchvision.transforms import InterpolationMode
@@ -7,10 +7,13 @@ MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
 
-def build_transforms(train=False, size=224, strong=False):
+def build_transforms(train=False, size=224, strong=False, dial_crop=False):
     if size <= 0:
         raise ValueError("size must be positive")
     ops = [T.Resize((size, size), antialias=True)]
+    if dial_crop:
+        from .dial import DialCrop
+        ops.insert(0, DialCrop())
     if train and strong:
         # Pad before rotating/cropping so the crop mostly removes padding.
         fill = tuple(round(255 * v) for v in MEAN)

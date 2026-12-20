@@ -33,7 +33,8 @@ def load_predictor(path):
         seed_everything(cfg["seed"], cfg["deterministic"])
         device = device_for(cfg)
         model = make_model(cfg, device, state["model"]).eval()
-        transform = build_transforms(train=False, size=state["preprocess"]["size"])
+        transform = build_transforms(train=False, size=state["preprocess"]["size"],
+                                     dial_crop="dial_crop" in state["preprocess"])
     except Exception as exc:
         raise ValueError(f"权重加载失败，请检查路径和模型格式 {path}（{exc}）") from exc
 
