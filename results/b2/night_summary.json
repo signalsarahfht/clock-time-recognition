@@ -1,0 +1,117 @@
+{
+  "run": "b2",
+  "epochs": 15,
+  "best_epoch": 13,
+  "config": {
+    "seed": 42,
+    "deterministic": true,
+    "cpu_threads": 8,
+    "channels_last": true,
+    "data": {
+      "labels": "data/processed/labels_train.csv",
+      "val_labels": "data/processed/labels_val.csv",
+      "official_test_labels": "data/processed/labels_official_test.csv",
+      "size": 224,
+      "batch_size": 16,
+      "num_workers": 2,
+      "pin_memory": false,
+      "persistent_workers": true,
+      "prefetch_factor": 2,
+      "augment": true,
+      "strong": false,
+      "dial_crop": false
+    },
+    "model": {
+      "backbone": "resnet18",
+      "pretrained": true
+    },
+    "loss": {
+      "hour_weight": 1.0,
+      "minute_weight": 1.0,
+      "balance_minutes": false,
+      "label_smoothing": 0.1,
+      "frequency_power": 0.5
+    },
+    "optimizer": {
+      "backbone_lr": 0.0003,
+      "head_lr": 0.003,
+      "weight_decay": 0.0001,
+      "max_norm": 5.0
+    },
+    "training": {
+      "merged": true,
+      "budget_hours": 8,
+      "epochs": 15,
+      "device": "auto",
+      "amp": true,
+      "eta_min": 0.0,
+      "log_steps": 50,
+      "run": "b2"
+    },
+    "benchmark": {
+      "backbones": [
+        "resnet18",
+        "mobilenet_v3_small"
+      ],
+      "sizes": [
+        128,
+        160,
+        224
+      ],
+      "batches": [
+        16,
+        32
+      ],
+      "warmup": 2,
+      "steps": 6,
+      "projected_epochs": 30
+    },
+    "smoke": {
+      "hour_class": 10,
+      "minute_class": 10,
+      "samples": 256,
+      "epochs": 20,
+      "mixed_samples": 64,
+      "mixed_epochs": 10,
+      "augment": false,
+      "max_loss_ratio": 0.5,
+      "min_exact_gain": 0.5
+    }
+  },
+  "train_seconds": 13175.837765300123,
+  "first_epoch_seconds": 1489.7430403000326,
+  "verification_seconds": 364.86858509999,
+  "val1": {
+    "samples": 1082,
+    "hour_acc": 0.466728280961183,
+    "minute_acc": 0.25046210720887246,
+    "exact": 0.18391866913123844,
+    "within_5": 0.36968576709796674,
+    "loss": 5.841193170952929,
+    "seconds": 18.4636844000197
+  },
+  "val2": {
+    "samples": 525,
+    "hour_acc": 0.3142857142857143,
+    "minute_acc": 0.14285714285714285,
+    "exact": 0.08571428571428572,
+    "within_5": 0.22095238095238096,
+    "loss": 7.062021231878371,
+    "seconds": 11.344937200017739
+  },
+  "train": {
+    "samples": 10850,
+    "hour_acc": 0.9604608294930875,
+    "minute_acc": 0.8945622119815668,
+    "exact": 0.8653456221198157,
+    "within_5": 0.9395391705069125,
+    "loss": 2.041340055333854,
+    "seconds": 597.5169362000306
+  },
+  "checkpoint_sha256": "74c34557b901faef0817fb6f0becb609fdfcf25b3506ba7432ca9fcf75db40cc",
+  "csv_sha256": "298f1605daba5e035bbae68fcc9b00de640ae6c353a3b38ed1ce169998d83bbf",
+  "csv_rows": 300,
+  "previous": "b2_crop",
+  "selected": "b2_crop",
+  "selected_sha256": "3ce1071e5fc5d9a5739df4cec546eab84ee3f8ea42cfde14a1c0907ebfc1ac5e"
+}
