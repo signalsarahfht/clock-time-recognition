@@ -1,0 +1,6 @@
+{
+  "run": "b2_crop",
+  "images": 300,
+  "checkpoint_sha256": "3ce1071e5fc5d9a5739df4cec546eab84ee3f8ea42cfde14a1c0907ebfc1ac5e",
+  "csv_sha256": "ca51b1777ddd35da905c500fafe284131306037a83d9980d19b2ce7961757f2c"
+}
