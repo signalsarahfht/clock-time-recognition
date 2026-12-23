@@ -83,6 +83,10 @@ def train(cfg, state=None, until=None):
         raise ValueError("Only the agreed training and validation manifests can be used for fitting")
     merged = t.get("merged", False)
     manifests = [train_path, val_path] + ([EXTRA, VAL2] if merged else [])
+    spec = cfg.get("transfer", {})
+    if spec.get("source") == "synthetic":
+        synth = ROOT / spec["folder"]
+        manifests.extend(synth / x for x in ("labels_synthetic.csv", "scenes.txt", "stats.json"))
     hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in manifests]
     if state is not None and hashes != state["manifest_hashes"]:
         raise ValueError("Manifest changed since the checkpoint")
@@ -94,15 +98,29 @@ def train(cfg, state=None, until=None):
         raise ValueError("Unexpected training or validation count")
     if merged:
         train_ds, val2_ds = combined(train_ds, d)
-        validation2 = make_loader(val2_ds, cfg, shuffle=False)
         floor = reference()
+        if spec:
+            from src.clock_recognition.transfer import prepare
+            train_ds, floor = prepare(cfg, train_ds, val_ds, val2_ds)
+        validation2 = make_loader(val2_ds, cfg, shuffle=False)
         if state and tuple(state["floor"]) != floor:
             raise ValueError("Reference scores changed since checkpoint")
         log(f"val2={len(val2_ds)} reference={floor}")
     wrapped = EpochDataset(train_ds, cfg["seed"])
     training = make_loader(wrapped, cfg, shuffle=True)
     validation = make_loader(val_ds, cfg, shuffle=False)
-    model = make_model(cfg, device, state["model"] if state else None)
+    initial = state["model"] if state else None
+    if not state and spec.get("from_run"):
+        previous = ROOT / "checkpoints" / spec["from_run"] / "last.pth"
+        source = torch.load(previous, map_location="cpu", weights_only=True, mmap=True)
+        if (source["epoch"] != source["config"]["training"]["epochs"]
+                or source["config"]["training"]["run"] != spec["from_run"]
+                or source["manifest_hashes"][:4] != hashes[:4]
+                or source["preprocess"] != metadata(cfg)["preprocess"]):
+            raise ValueError("Incompatible or incomplete pretraining")
+        initial = source["model"]
+        log(f"initialized from {previous}, fresh optimizer and cosine schedule")
+    model = make_model(cfg, device, initial)
     criterion = build_loss(cfg["loss"], train_ds.samples).to(device)
     optimizer = optimizer_for(model, cfg)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(

@@ -62,6 +62,13 @@ def detect(gray):
     return best
 
 
+def center_box(image):
+    w, h = image.size
+    side = min(w, h)
+    left, top = (w - side) // 2, (h - side) // 2
+    return left, top, left + side, top + side
+
+
 def locate(image):
     """Return original pixel crop box and detected circle (None on fallback)."""
     w, h = image.size
@@ -69,9 +76,7 @@ def locate(image):
     preview.thumbnail((640, 640))
     circle = detect(np.asarray(preview))
     if circle is None:
-        side = min(w, h)
-        left, top = (w - side) // 2, (h - side) // 2
-        return (left, top, left + side, top + side), None
+        return center_box(image), None
     x, y, r = (v * w / preview.width for v in circle)
     half = round(r * (1 + 2 * MARGIN))
     x, y = round(x), round(y)

@@ -46,6 +46,16 @@ $py = '.\.venv\Scripts\python.exe'
 | `demo/` | 推理演示视频，视频文件单独交付 |
 | `2413046_陶炫好.csv` | 正式无标签测试集发布后在根目录生成 |
 
+## 数据来源与规模
+
+提交者 2413046 陶炫好。真实图来自 [TickTockVQA](https://huggingface.co/datasets/Jaeha-Choi/TickTockVQA) 的 12,483 条原始记录（7,236 + 5,247）。去重和划分后，C 线沿用 10,850 张合并训练图、1,082 张 val1 和 525 张 val2。课程另行发放的测试图片不参与训练。合成数据仅供训练，不进入验证集。
+
+自写 [渲染器](src/clock_recognition/synth.py) 和 [生成脚本](scripts/render_clocks.py) 使用种子 20261223，不下载额外图片。先导库为 10,000 张 640×640 JPEG，共 899,178,013 字节，生成及解码核验耗时 621.59 秒，另计表盘定位时间。每分钟 166 或 167 张，保持分钟配额的同时增加 12 点附近样本，11:55 至 12:05 共 551 张，12:18 至 12:42 共 999 张。时针角度为 30 × (小时 mod 12) + 0.5 × 分钟，分针角度为 6 × 分钟，均从正上方顺时针计量。渲染时、分来自同一组标签，5,000 张额外带有独立角度的秒针。
+
+表盘使用阿拉伯数字、罗马数字、点刻度或无刻度，随机变化本机字体、背景、表盘、指针形状和颜色。相机效果包含 ±8° 以内旋转、透视扰动、噪声、亮度和对比度变化、运动模糊与 JPEG 压缩。8,500 张大表盘使用 B2 定位算法，1,500 张偏心小表盘直径占画幅 15% 至 40%，强制使用同一中心正方形回退。原图为正方形，回退保留整幅场景。所有图片随后缩放到 224px。画面退化或误定位可能降低可读性。字体依赖运行环境，原机使用的字体和有序图片摘要见 [生成统计](results/round3/synthetic_10k.json)。
+
+项目从零训练时仅使用 ImageNet 预训练的 ResNet18 或 MobileNetV3-Small 视觉骨干初始化，时分识别头由本项目训练。表盘定位使用 OpenCV 几何算法，未使用任何现成钟表检测或读时模型权重。推理在本地运行，不调用大模型或识别服务。
+
 ## 数据准备
 
 ### 1. 安装依赖
@@ -68,7 +78,7 @@ $py = '.\.venv\Scripts\python.exe'
 
 ### 2. 从官方仓库读取
 
-唯一数据源为 [Jaeha-Choi/TickTockVQA](https://huggingface.co/datasets/Jaeha-Choi/TickTockVQA)。脚本调用 `load_dataset`，固定到 [280a5e27 对应的官方快照](https://huggingface.co/datasets/Jaeha-Choi/TickTockVQA/tree/280a5e27f49fd7dc4313867300c886b5baafc33c)。默认在 `data/hf/` 缓存，保留原图、Parquet 和 Arrow 缓存需要额外磁盘空间。
+真实图片统一来自 [Jaeha-Choi/TickTockVQA](https://huggingface.co/datasets/Jaeha-Choi/TickTockVQA)。脚本调用 `load_dataset`，固定到 [280a5e27 对应的官方快照](https://huggingface.co/datasets/Jaeha-Choi/TickTockVQA/tree/280a5e27f49fd7dc4313867300c886b5baafc33c)。默认在 `data/hf/` 缓存，保留原图、Parquet 和 Arrow 缓存需要额外磁盘空间。
 
 ```powershell
 & $py scripts/prepare_data.py --inspect-only
@@ -383,6 +393,24 @@ $py = '.\.venv\Scripts\python.exe'
 **官方全量仅供流程复测。** [official_test 复评](results/round2/full_official.json)命中 4,831 / 5,247（92.07%）。其中有 4,722 张已用于训练，贡献了 4,720 次命中，剩余 525 张正是 val2。因此全量结果不能作为独立泛化成绩，也不能与第一轮官方独立自测直接比较。
 
 **CSV 验收**　最终权重以批量 64 重新生成 `results/self_test.csv`。300 张图片恰好对应 300 行，首行严格为 `image_id,pred_time`，文件名与时间格式正确，无空值或重复，独立校验退出码为 0。对照 val2 标签命中 62 / 300（20.67%），该子集只用于流程自测。CSV 的 SHA-256 为 `ca51b1777ddd35da905c500fafe284131306037a83d9980d19b2ce7961757f2c`，与发布前记录一致。项目回归测试共 69 项通过。
+
+## 第三轮合成先导实验
+
+使用 [迁移配置](configs/transfer.yaml)，两组都从 ImageNet 初始化，每次迁移取预训练最后一轮的骨干和双头，重新建立优化器与余弦调度。先导组仅用合成图训练 3 轮，对照组固定以种子 42 从 10,850 张真实训练图无放回抽出 10,000 张，重复训练 3 轮。两组再以相同次序微调全部真实训练图 5 轮。每组 5,270 个更新步，沿用 B2 裁剪组分层学习率、批量 16、标签平滑 0.1 和种子 42。每轮都在同一对真实验证集上评估。
+
+预先定义扩库标准为微调最后三轮的平均精确率在两个验证集均不下降，且两项平均增益至少 1 个百分点。这是本次实验的实用阈值。候选替换仍需相对现有最佳的双验证精确匹配均不下降、至少一项提高，并通过 300 张 CSV 回归。
+
+在第二轮数据和 B2 记录就绪后运行以下命令。生成器拒绝覆盖已有清单，已生成时跳过第一条生成命令。每份定位框缓存绑定清单摘要、定位版本、文件大小和修改时间，重新运行缓存命令可补全中断的部分。训练脚本从各阶段最近完整轮次续训。
+
+```powershell
+$py = '.\.venv\Scripts\python.exe'
+& $py scripts/render_clocks.py --seed 20261223 --count 10000 --workers 4
+& $py scripts/cache_dials.py --workers 5
+& $py scripts/cache_dials.py --synthetic data/synthetic --workers 4
+& $py scripts/transfer.py c_pre c_pilot c_real_pre c_real compare
+```
+
+本机保存 `data/synthetic/images/`、`data/synthetic/labels_synthetic.csv`、`scenes.txt` 与 `stats.json`。各阶段输出独立保存在 `checkpoints/<阶段名>/` 和 `results/<阶段名>/`。
 
 ## 交付安排
 

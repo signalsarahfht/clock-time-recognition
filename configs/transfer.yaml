@@ -1,0 +1,8 @@
+base: configs/b2_crop.yaml
+stages:
+  c_pre: {source: synthetic, folder: data/synthetic, count: 10000, epochs: 3}
+  c_pilot: {source: real, from_run: c_pre, epochs: 5}
+  c_real_pre: {source: real, count: 10000, epochs: 3}
+  c_real: {source: real, from_run: c_real_pre, epochs: 5}
+  c_full_pre: {source: synthetic, folder: data/synthetic_30k, count: 30000, epochs: 3}
+  c_full: {source: real, from_run: c_full_pre, epochs: 15}
