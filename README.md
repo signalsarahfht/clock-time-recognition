@@ -4,7 +4,7 @@
 
 输入一张指针式钟表图片，输出 12 小时制时间，例如 `03:05`、`12:00`。推理使用本地训练的模型，不调用大模型 API 或时间识别服务。
 
-**当前进度**　2026 年 12 月 23 日完成第二轮四组实验、最终选模、复评及 300 张批量推理验收。保留 B2 裁剪组第 15 轮，val1 精确匹配率 33.55%，val2 为 21.14%。[最终复评与验收](#第二轮最终复评与验收)列出各项成绩及适用范围。课程正式测试集发布后再生成最终提交文件。
+**当前进度**　2026 年 12 月 24 日，合成先导组通过双验证和 300 张推理验收，val1 精确率 36.88%，val2 为 24.76%。已生成 30,000 张合成图用于扩库实验。课程正式测试集发布后再生成最终提交文件。
 
 ## 单图推理、批量提交与独立校验
 
@@ -49,6 +49,8 @@ $py = '.\.venv\Scripts\python.exe'
 ## 数据来源与规模
 
 提交者 2413046 陶炫好。真实图来自 [TickTockVQA](https://huggingface.co/datasets/Jaeha-Choi/TickTockVQA) 的 12,483 条原始记录（7,236 + 5,247）。去重和划分后，C 线沿用 10,850 张合并训练图、1,082 张 val1 和 525 张 val2。课程另行发放的测试图片不参与训练。合成数据仅供训练，不进入验证集。
+
+合成库共 **30,000 张**。扩库使用相同种子，前 10,000 张与先导库比对过图像摘要及标签，完全相同，因此不重复计数。每分钟 500 张，15,000 张带秒针，4,500 张为偏心小钟表，1,701 张在跨点区间。扩库文件共 2,704,582,586 字节，见 [生成统计](results/round3/synthetic_30k.json)。
 
 自写 [渲染器](src/clock_recognition/synth.py) 和 [生成脚本](scripts/render_clocks.py) 使用种子 20261223，不下载额外图片。先导库为 10,000 张 640×640 JPEG，共 899,178,013 字节，生成及解码核验耗时 621.59 秒，另计表盘定位时间。每分钟 166 或 167 张，保持分钟配额的同时增加 12 点附近样本，11:55 至 12:05 共 551 张，12:18 至 12:42 共 999 张。时针角度为 30 × (小时 mod 12) + 0.5 × 分钟，分针角度为 6 × 分钟，均从正上方顺时针计量。渲染时、分来自同一组标签，5,000 张额外带有独立角度的秒针。
 
@@ -336,7 +338,7 @@ $py = '.\.venv\Scripts\python.exe'
 
 **B3 强化正则**　12 月 22 日 20:15 至 23 日 00:25 完成 30 轮，训练与双验证累计 4 小时 9 分 27 秒，复评、推理和选模另用 5 分 19 秒。第 29 轮训练精确率 92.15%，与 val1 的差距约 76.16 个百分点，低于 B1 的 83.16 个百分点。但 val1 和 val2 分别比 B1 少命中 5 张和 1 张，缩小差距未带来验证精度提升。独立复评四项准确率与训练记录一致，300 张 CSV 校验通过，保留 B2 裁剪组。[B3 实验摘要](results/b3/night_summary.json)
 
-**当前候选**　`checkpoints/best.pth` 与 `checkpoints/b2_crop/best.pth` 一致，SHA-256 为 `3ce1071e5fc5d9a5739df4cec546eab84ee3f8ea42cfde14a1c0907ebfc1ac5e`。使用 `configs/b2_crop.yaml` 和下方第二轮命令复现。模型与输入预处理配置一起保存在本机。
+**第二轮候选**　`checkpoints/b2_crop/best.pth` 的 SHA-256 为 `3ce1071e5fc5d9a5739df4cec546eab84ee3f8ea42cfde14a1c0907ebfc1ac5e`。使用 `configs/b2_crop.yaml` 和下方第二轮命令复现。模型与输入预处理配置一起保存在本机。
 
 两组 B2 分别将首轮训练及双验证耗时乘 30。若超过 8 小时，优先选择 20 轮，20 轮仍超预算时选择 15 轮。首轮使用相同初始学习率，在第一次余弦更新前确定总周期。裁剪组首轮含定位开销，后续 DataLoader 工作进程会复用已计算的框。8 小时是估算目标，若 15 轮仍超时则记录实际用时。B3 的 AdamW 权重衰减从 0.0001 提高到 0.001，增强颜色抖动，以 60% 概率补边、旋转至多 10° 并在补边图上用面积比例 0.96–1.00 的 RandomResizedCrop。B3 验证与推理仍用整图。
 
@@ -408,9 +410,30 @@ $py = '.\.venv\Scripts\python.exe'
 & $py scripts/cache_dials.py --workers 5
 & $py scripts/cache_dials.py --synthetic data/synthetic --workers 4
 & $py scripts/transfer.py c_pre c_pilot c_real_pre c_real compare
+& $py scripts/publish_transfer.py
 ```
 
 本机保存 `data/synthetic/images/`、`data/synthetic/labels_synthetic.csv`、`scenes.txt` 与 `stats.json`。各阶段输出独立保存在 `checkpoints/<阶段名>/` 和 `results/<阶段名>/`。
+
+### 先导结果和扩库决定
+
+同样更新 5,270 步，纯真实对照耗时约 79.1 分钟，合成预训练再微调耗时约 174.9 分钟。时间为各轮训练和验证累计值，不含图像生成、缓存和发布复核，受机器负载影响。微调第 5 轮的纯真实对照精确率为 31.05% / 20.95%，合成组为 36.88% / 24.76%。最后三轮的双验证平均增益分别为 4.62 和 2.35 个百分点，超过事先设定的扩库阈值，继续采用先预训练后微调。单种子实验尚不能证明收益在不同种子下都稳定。
+
+![合成预训练与纯真实对照，虚线处重新建立优化器](results/round3/pilot.png)
+
+[逐轮结果](results/round3/pilot.json) · [先导组 val1 复评](results/round3/c_pilot/val.json) · [先导组 val2 复评](results/round3/c_pilot/val2.json)
+
+先导组在两套验证集分别命中 399 和 130 张，相比 B2 裁剪组多 36 和 19 张。通过 300 张 CSV 验收后选为候选，模型保存在 `checkpoints/c_pilot/best.pth`。
+
+扩库后从相同的 ImageNet 初始化重新训练，不叠加先导组参数。第一晚仅用 30,000 张合成图预训练 3 轮，第二晚用真实合并集微调 15 轮。两阶段均使用各自完整的余弦周期。
+
+```powershell
+& $py scripts/render_clocks.py --count 30000 --seed 20261223 --output data/synthetic_30k
+& $py scripts/cache_dials.py --synthetic data/synthetic_30k --workers 5
+& $py scripts/transfer.py c_full_pre
+& $py scripts/transfer.py c_full
+& $py scripts/publish_transfer.py --full
+```
 
 ## 交付安排
 
