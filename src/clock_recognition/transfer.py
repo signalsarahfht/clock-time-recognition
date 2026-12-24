@@ -18,6 +18,20 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def training_floor(name):
+    if name == "c_full":
+        # Reconstruct the incumbent before the expanded experiment even if
+        # the final receipt has since been updated.
+        from .round2 import dominates
+        prior = read(ROOT / "results/round3/selection.json")["val_exact"]
+        floor = tuple(prior["b2_crop"])
+        for run in ("c_real", "c_pilot"):
+            if dominates(prior[run], floor):
+                floor = tuple(prior[run])
+        return floor
+    return scores(read(ROOT / "results/b2_crop/metrics_summary.json")["best"])
+
+
 def fill_boxes(ds, manifest, scenes=()):
     cache = read(manifest.with_suffix(".boxes.json"))
     paths = [ds.image_dir / storage_name(n) for n, _, _ in ds.samples]
@@ -36,7 +50,7 @@ def prepare(cfg, real, val1, val2):
     spec = cfg["transfer"]
     fill_boxes(val1, DATA / "labels_val.csv")
     fill_boxes(val2, VAL2)
-    floor = scores(read(ROOT / "results/b2_crop/metrics_summary.json")["best"])
+    floor = training_floor(cfg["training"]["run"])
     if spec["source"] == "synthetic":
         root = ROOT / spec["folder"]
         labels = root / "labels_synthetic.csv"

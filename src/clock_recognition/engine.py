@@ -29,6 +29,8 @@ def save_json(path, obj):
 
 def metadata(cfg):
     options = {}
+    if cfg.get("tta"):
+        options["tta"] = ["resize224", "resize256", "center224_from256"]
     if cfg["data"].get("dial_crop", False):
         from .dial import VERSION, MARGIN
         options["dial_crop"] = dict(version=VERSION, margin=MARGIN, fallback="center_square")
@@ -64,6 +66,25 @@ def metrics(predictions):
                 within_5=int(close.sum()) / len(h))
 
 
+def predict_logits(model, inputs, device, channels_last):
+    """Single view or equal-weight logit mean, with each head kept separate."""
+    def forward(x):
+        x = x.to(device)
+        if channels_last:
+            x = x.contiguous(memory_format=torch.channels_last)
+        return model(x)
+
+    if torch.is_tensor(inputs):
+        return forward(inputs)
+    if model.training:
+        raise ValueError("TTA is inference-only")
+    small, large = inputs
+    if small.shape[-2:] != (224, 224) or large.shape[-2:] != (256, 256):
+        raise ValueError("Unexpected TTA view size")
+    outputs = [forward(x) for x in (small, large, large[:, :, 16:240, 16:240])]
+    return tuple(torch.stack(head).mean(0) for head in zip(*outputs, strict=True))
+
+
 def run_epoch(model, loader, criterion, cfg, device, *, optimizer=None, scaler=None, log=print):
     start = perf_counter()
     train = optimizer is not None
@@ -74,13 +95,11 @@ def run_epoch(model, loader, criterion, cfg, device, *, optimizer=None, scaler=N
     count = 0
     with torch.set_grad_enabled(train):
         for step, (x, h, m) in enumerate(loader, 1):
-            x, h, m = x.to(device), h.to(device), m.to(device)
-            if cfg["channels_last"]:
-                x = x.contiguous(memory_format=torch.channels_last)
+            h, m = h.to(device), m.to(device)
             if train:
                 optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device_type=device.type, enabled=amp):
-                a, b = model(x)
+                a, b = predict_logits(model, x, device, cfg["channels_last"])
                 loss = criterion(a, b, h, m)
             if not torch.isfinite(loss):
                 raise FloatingPointError(f"Nonfinite loss at step {step}")
@@ -91,8 +110,8 @@ def run_epoch(model, loader, criterion, cfg, device, *, optimizer=None, scaler=N
                                                 error_if_nonfinite=not amp)
                 scaler.step(optimizer)
                 scaler.update()
-            count += len(x)
-            total_loss += loss.item() * len(x)
+            count += len(h)
+            total_loss += loss.item() * len(h)
             predictions.append(torch.stack([h, m, a.argmax(1), b.argmax(1)], dim=1).cpu())
             if step % cfg["training"]["log_steps"] == 0 or step == len(loader):
                 log(f"{'train' if train else 'eval'} step={step}/{len(loader)} "

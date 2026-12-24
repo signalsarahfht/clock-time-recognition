@@ -1,0 +1,21 @@
+{
+  "base": "c_pilot",
+  "epoch": 5,
+  "single": [
+    0.3687615526802218,
+    0.24761904761904763
+  ],
+  "tta": [
+    0.3706099815157117,
+    0.259047619047619
+  ],
+  "eligible": true,
+  "published": false,
+  "csv_rows": 300,
+  "csv_sha256": {
+    "single": "70a422e4bbaa256f46d6bba2a3337c43fe3f0a44e361d240718ed1e094a74732",
+    "tta": "ded2c0ebf2541a9089fd9cff6442c4ffb4267a32c22faa06520bcbe0d5cb91c8"
+  },
+  "base_sha256": "15f67499292fcab286616e093eec5cecbffb52fbf7f962a2ab415801199f8166",
+  "tta_sha256": "48d70c8f8a5cc20f4c8add370d092147f32b82f4bab12ff7710f4c12eb13bc9c"
+}

@@ -14,7 +14,7 @@ from scripts.select_best import REPORTS, RESULTS, WEIGHTS, copy_file
 from scripts.transfer import config
 from src.clock_recognition.engine import save_json
 from src.clock_recognition.round2 import scores, dominates, prefer
-from src.clock_recognition.transfer import read
+from src.clock_recognition.transfer import read, training_floor
 from validate_csv import check_csv, scan_images
 
 OUT = RESULTS / "round3"
@@ -31,6 +31,7 @@ def choose(names):
     trials = {winner: floor}
     reference = torch.load(WEIGHTS / winner / "best.pth", weights_only=True, map_location="cpu")
     for name in names:
+        floor = training_floor(name)
         s = read(RESULTS / name / "metrics_summary.json")
         cfg = config(name)
         model = torch.load(WEIGHTS / name / "best.pth", weights_only=True, map_location="cpu")

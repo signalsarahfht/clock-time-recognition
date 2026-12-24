@@ -1,0 +1,14 @@
+{
+  "checkpoint": "checkpoints\\c_pilot\\best.pth",
+  "epoch": 5,
+  "split": "val",
+  "training_overlap": 0,
+  "tta": true,
+  "samples": 1082,
+  "hour_acc": 0.6146025878003697,
+  "minute_acc": 0.43068391866913125,
+  "exact": 0.3706099815157117,
+  "within_5": 0.5646950092421442,
+  "loss": 4.259879538841036,
+  "seconds": 1713.9799468
+}

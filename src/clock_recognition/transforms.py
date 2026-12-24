@@ -7,13 +7,27 @@ MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
 
-def build_transforms(train=False, size=224, strong=False, dial_crop=False):
+class TwoScales:
+    """Apply both resizes to the same localized RGB image."""
+
+    def __init__(self):
+        self.views = [build_transforms(size=s) for s in (224, 256)]
+
+    def __call__(self, image):
+        return tuple(view(image) for view in self.views)
+
+
+def build_transforms(train=False, size=224, strong=False, dial_crop=False, tta=False):
     if size <= 0:
         raise ValueError("size must be positive")
     ops = [T.Resize((size, size), antialias=True)]
     if dial_crop:
         from .dial import DialCrop
         ops.insert(0, DialCrop())
+    if tta:
+        if train or size != 224 or not dial_crop:
+            raise ValueError("TTA requires a 224px dial model in evaluation mode")
+        return T.Compose([ops[0], TwoScales()])
     if train and strong:
         # Pad before rotating/cropping so the crop mostly removes padding.
         fill = tuple(round(255 * v) for v in MEAN)

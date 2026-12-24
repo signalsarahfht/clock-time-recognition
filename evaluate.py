@@ -9,10 +9,11 @@ import torch
 from src.clock_recognition.dataset import ClockDataset
 from src.clock_recognition.engine import device_for, make_model, metadata, run_epoch, save_json
 from src.clock_recognition.losses import ClockLoss
+from src.clock_recognition.transforms import build_transforms
 from src.clock_recognition.utils import ROOT, load_config, make_loader, seed_everything
 
 
-def evaluate(path, split, config_path=None):
+def evaluate(path, split, config_path=None, tta=None):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     if "config" in checkpoint:
         cfg = checkpoint["config"]
@@ -48,12 +49,17 @@ def evaluate(path, split, config_path=None):
     folder = ROOT / "data/processed/images/test" if split == "val2" else None
     ds = ClockDataset(ROOT / manifest, image_dir=folder, size=cfg["data"]["size"],
                       dial_crop=cfg["data"].get("dial_crop", False))
+    use_tta = cfg.get("tta", False) if tta is None else tta
+    if use_tta:
+        ds.transform = build_transforms(size=cfg["data"]["size"], dial_crop=cfg["data"].get("dial_crop"),
+                                        tta=True)
     if len(ds) != {"val": 1082, "val2": 525, "official_test": 5247}[split]:
         raise ValueError(f"Unexpected number of {split} examples")
     loader = make_loader(ds, cfg, shuffle=False)
     stats, _ = run_epoch(model, loader, criterion.to(device), cfg, device)
     overlap = 4722 if cfg["training"].get("merged") and split == "official_test" else 0
-    return dict(checkpoint=str(path), epoch=epoch, split=split, training_overlap=overlap, **stats)
+    return dict(checkpoint=str(path), epoch=epoch, split=split, training_overlap=overlap,
+                tta=use_tta, **stats)
 
 
 def main():
@@ -62,8 +68,9 @@ def main():
     parser.add_argument("--split", choices=["val", "val2", "official_test"], default="val")
     parser.add_argument("--config", type=Path, help="Configuration for a bare state dict")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--tta", action=argparse.BooleanOptionalAction, default=None)
     args = parser.parse_args()
-    report = evaluate(args.ckpt, args.split, args.config)
+    report = evaluate(args.ckpt, args.split, args.config, args.tta)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.output:
         save_json(args.output, report)

@@ -57,3 +57,10 @@ def test_control():
     assert decision(curve(.3,.2),curve(.24,.18))["expand"]
     assert not decision(curve(.2,.4),curve(.24,.18))["expand"]
     assert not decision(curve(.25,.18),curve(.24,.18))["expand"]
+
+
+def test_expansion_floor(monkeypatch):
+    from src.clock_recognition import transfer
+    scores = dict(b2_crop=[.33,.21], c_real=[.31,.24], c_pilot=[.37,.25], c_full=[.45,.36])
+    monkeypatch.setattr(transfer, "read", lambda _: {"val_exact": scores})
+    assert transfer.training_floor("c_full") == (.37,.25)

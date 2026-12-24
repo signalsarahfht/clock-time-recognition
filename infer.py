@@ -8,9 +8,10 @@ import tempfile
 from pathlib import Path
 
 import torch
+from torch.utils.data import default_collate
 from PIL import Image, ImageOps
 
-from src.clock_recognition.engine import device_for, make_model, metadata
+from src.clock_recognition.engine import device_for, make_model, metadata, predict_logits
 from src.clock_recognition.transforms import build_transforms
 from src.clock_recognition.utils import ROOT, seed_everything
 from validate_csv import HEADER, check_csv, scan_images
@@ -22,7 +23,7 @@ def format_time(h, m):
     return f"{h or 12:02d}:{m:02d}"
 
 
-def load_predictor(path):
+def load_predictor(path, tta=None):
     try:
         state = torch.load(path, map_location="cpu", weights_only=True)
         cfg = state["config"]
@@ -34,7 +35,8 @@ def load_predictor(path):
         device = device_for(cfg)
         model = make_model(cfg, device, state["model"]).eval()
         transform = build_transforms(train=False, size=state["preprocess"]["size"],
-                                     dial_crop="dial_crop" in state["preprocess"])
+                                     dial_crop="dial_crop" in state["preprocess"],
+                                     tta=cfg.get("tta", False) if tta is None else tta)
     except Exception as exc:
         raise ValueError(f"权重加载失败，请检查路径和模型格式 {path}（{exc}）") from exc
 
@@ -47,10 +49,7 @@ def load_predictor(path):
                     tensors.append(transform(ImageOps.exif_transpose(img).convert("RGB")))
             except Exception as exc:
                 raise ValueError(f"无法读取图片 {file}（{exc}）") from exc
-        x = torch.stack(tensors).to(device)
-        if cfg["channels_last"]:
-            x = x.contiguous(memory_format=torch.channels_last)
-        hours, minutes = model(x)
+        hours, minutes = predict_logits(model, default_collate(tensors), device, cfg["channels_last"])
         if not (hours.isfinite().all() and minutes.isfinite().all()):
             raise ValueError("模型输出非有限数值")
         return [format_time(h, m) for h, m in zip(hours.argmax(1).tolist(),
@@ -87,14 +86,16 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--ckpt", type=Path, default=ROOT / "checkpoints/best.pth")
     parser.add_argument("--batch", type=int, default=64)
+    parser.add_argument("--tta", action=argparse.BooleanOptionalAction, default=None,
+                        help="多尺度平均，默认遵循权重内的配置")
     args = parser.parse_args()
     if args.batch < 1 or bool(args.input) != bool(args.output):
         parser.error("批量模式需提供 --input 和 --output，单图模式仅用 --image，batch 必须为正数")
     try:
         if args.image:
-            print(load_predictor(args.ckpt)([args.image])[0])
+            print(load_predictor(args.ckpt, args.tta)([args.image])[0])
         else:
-            export(scan_images(args.input), args.output, load_predictor(args.ckpt), args.batch)
+            export(scan_images(args.input), args.output, load_predictor(args.ckpt, args.tta), args.batch)
             print(f"已写入 {args.output}")
     except (OSError, RuntimeError, ValueError, csv.Error) as exc:
         print(f"推理失败，{exc}", file=sys.stderr)
