@@ -1,0 +1,14 @@
+{
+  "checkpoint": "checkpoints\\smoothing\\best.pth",
+  "epoch": 24,
+  "split": "val2",
+  "training_overlap": 0,
+  "tta": false,
+  "samples": 525,
+  "hour_acc": 0.17333333333333334,
+  "minute_acc": 0.08952380952380952,
+  "exact": 0.03238095238095238,
+  "within_5": 0.08761904761904762,
+  "loss": 6.769704340980167,
+  "seconds": 14.361434099992039
+}
