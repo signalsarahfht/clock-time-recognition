@@ -1,0 +1,14 @@
+{
+  "checkpoint": "checkpoints\\c_full\\best.pth",
+  "epoch": 13,
+  "split": "val2",
+  "training_overlap": 0,
+  "tta": false,
+  "samples": 525,
+  "hour_acc": 0.5352380952380953,
+  "minute_acc": 0.32571428571428573,
+  "exact": 0.2742857142857143,
+  "within_5": 0.45904761904761904,
+  "loss": 4.9546380079360235,
+  "seconds": 244.25103459999082
+}

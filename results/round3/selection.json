@@ -1,6 +1,6 @@
 {
-  "selected": "c_pilot",
-  "epoch": 5,
+  "selected": "c_full",
+  "epoch": 13,
   "val_exact": {
     "b2_crop": [
       0.33548983364140483,
@@ -13,9 +13,13 @@
     "c_pilot": [
       0.3687615526802218,
       0.24761904761904763
+    ],
+    "c_full": [
+      0.38817005545286504,
+      0.2742857142857143
     ]
   },
-  "sha256": "15f67499292fcab286616e093eec5cecbffb52fbf7f962a2ab415801199f8166",
-  "csv_sha256": "70a422e4bbaa256f46d6bba2a3337c43fe3f0a44e361d240718ed1e094a74732",
+  "sha256": "5e2415921243269d74963fa85c55339b3235cdd96498919d66e0ede03f63ecc1",
+  "csv_sha256": "bfa2fcb98414de5d5c66a009f808f287bd8ef22b20e2d7629768ddd14183becf",
   "csv_rows": 300
 }
