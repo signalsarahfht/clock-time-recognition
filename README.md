@@ -32,6 +32,18 @@
 
 使用本机的 `checkpoints/best.pth`，可在 CPU 上离线推理。请在项目根目录执行。自测的 300 张图片按种子 42 从 val2 的 525 张中选取，均未用于训练。val2 参与选模，自测主要用于检查推理和提交格式。
 
+本机新开的 PowerShell 先运行以下命令，最后一行应指向项目下的 `.venv\Scripts\python.exe`。录屏时接着执行[交付安排](#交付安排)中的 24 张演示命令，即可跳过 300 张自测。
+
+```powershell
+Set-Location 'D:\人工智能导论\期末大作业'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$env:PYTHONUTF8 = '1'
+.\.venv\Scripts\Activate.ps1
+(Get-Command python).Source
+```
+
+完整 300 张自测另用以下命令。后续使用 `& $py` 的示例均可在新终端重新执行变量赋值。
+
 ```powershell
 $py = '.\.venv\Scripts\python.exe'
 & $py scripts/prepare_self_test.py
@@ -65,7 +77,7 @@ $py = '.\.venv\Scripts\python.exe'
 | `tests/` | 数据完整性、模型形状、权重加载、双头梯度和随机种子测试 |
 | `data/`、`checkpoints/`、`results/` | 数据、权重、日志与自测 CSV 留在本机。仅提交精选的小型 JSON、报告与图表 |
 | `requirements.txt` | Python 3.10 数据与模型阶段依赖 |
-| `demo/` | 推理演示视频，视频文件单独交付 |
+| `scripts/run_demo.ps1`、[逐镜头脚本](docs/demo_script.md) | 本地彩排、口播及计时，`demo/inputs/` 与视频留在本机 |
 | `2413046_陶炫好.csv` | 正式无标签测试集发布后在根目录生成 |
 
 ## 数据来源与规模
@@ -492,7 +504,44 @@ $py = '.\.venv\Scripts\python.exe'
 
 ## 交付安排
 
-课程群提供的无标签图片仅用于正式推理。演示视频计划使用 2–3 分钟中文讲解，可用字幕说明，无需露脸或配音。
+提交者 **2413046 陶炫好**。本人录制约 **2 分 55 秒**的中文终端演示，依次展示项目结构和四轮实验、三种表盘单图推理、24 张批量导出、CSV 原文、独立校验和指标解读。按[逐镜头脚本](docs/demo_script.md)录制。视频文件保存在本机，提交时与正式的 `2413046_陶炫好.csv` 一并上传飞书。课程无标签测试图只用于正式推理。
+
+在新 PowerShell 中可直接彩排，无需先激活环境。脚本使用项目虚拟环境，从已准备好的 `self_test/` 补齐演示原图，并依次打印命令、预测和耗时。图片、权重和视频不随仓库分发。新检出仓库需先按上文复现权重和自测集。
+
+```powershell
+Set-Location 'D:\人工智能导论\期末大作业'
+.\scripts\run_demo.ps1
+```
+
+逐条录制时，在全新 PowerShell 中复制以下命令。图片已就绪时无需重复彩排。输出单独写入 `results/demo.csv`，不会覆盖 300 张自测或正式提交文件。
+
+```powershell
+Set-Location 'D:\人工智能导论\期末大作业'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$env:PYTHONUTF8 = '1'
+.\.venv\Scripts\Activate.ps1
+(Get-Command python).Source
+python infer.py --image demo/inputs/1cc968372ac03d88.jpg --ckpt checkpoints/best.pth
+python infer.py --image demo/inputs/07da256940d8d63d.jpg --ckpt checkpoints/best.pth
+python infer.py --image demo/inputs/000000057965.jpg --ckpt checkpoints/best.pth
+python infer.py --input demo/inputs --output results/demo.csv --ckpt checkpoints/best.pth --batch 24
+Get-Content -Encoding UTF8 results/demo.csv -TotalCount 6
+python validate_csv.py --input demo/inputs --csv results/demo.csv
+```
+
+本机三张单图依次输出 `08:00`、`10:10`、`07:27`，均与标签相符。以下为 CSV 前三行及独立校验结果。
+
+```text
+image_id,pred_time
+000000014855.jpg,08:00
+000000057965.jpg,07:27
+```
+
+```text
+校验通过，图片数=24，CSV 数据行数=24，无空值，无重复 image_id，文件名和时间格式均正确
+```
+
+24 张图片包含特意挑选的三个成功案例，实测 8 张时分均正确。校验通过说明文件格式及覆盖范围合格，识别表现请看文首完整验证集的精确匹配率。
 
 ## 评估和提交验收
 

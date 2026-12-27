@@ -1,6 +1,7 @@
 # Local datasets, test images and generated outputs
 /data/
 /self_test/
+/demo/inputs/
 /checkpoints/
 /results/*
 !/results/distribution_report.md
@@ -26,6 +27,8 @@
 *.mov
 *.mkv
 *.avi
+*.webm
+*.m4v
 
 # Environments, Python caches and machine-specific settings
 .venv*/
