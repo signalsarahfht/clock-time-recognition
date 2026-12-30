@@ -41,8 +41,24 @@ def scan_images(folder):
     return dict(sorted(files.items()))
 
 
-def check_csv(path, images):
+def template_names(path):
+    """Accept a BOM on the supplied template only, never on the submission."""
+    with Path(path).open(encoding="utf-8-sig", newline="") as stream:
+        if stream.readline().rstrip("\r\n") != HEADER:
+            raise ValueError("模板表头必须为 " + HEADER)
+        names = []
+        for i, row in enumerate(csv.reader(stream, strict=True), 2):
+            if len(row) != 2 or not row[0].strip():
+                raise ValueError(f"模板第 {i} 行应包含文件名和预测列")
+            names.append(row[0])
+    return names
+
+
+def check_csv(path, images, template=None):
     errors, seen = [], {}
+    expected = template_names(template) if template is not None else None
+    if expected is not None and len(expected) != len(images):
+        errors.append(f"模板数据行数 {len(expected)} 与图片数 {len(images)} 不一致")
     count = 0
     with Path(path).open(encoding="utf-8", newline="") as stream:
         if stream.readline().removesuffix("\n").removesuffix("\r") != HEADER:
@@ -61,6 +77,8 @@ def check_csv(path, images):
             if len(row) != 2:
                 errors.append(f"第 {line} 行列数为 {len(row)}，应为 2")
             name, value = (row + ["", ""])[:2]
+            if expected is not None and count <= len(expected) and name != expected[count - 1]:
+                errors.append(f"第 {line} 行与模板不一致，应为 {expected[count - 1]!r}，实际为 {name!r}")
             if not name.strip():
                 errors.append(f"第 {line} 行 image_id 为空")
             elif name not in images:
@@ -75,6 +93,8 @@ def check_csv(path, images):
     errors.extend(f"缺少图片 {name!r}" for name in images if name not in seen)
     if errors:
         raise ValueError("\n".join(errors))
+    if expected is not None:
+        print(f"模板核对通过，{count} 个文件名、后缀及顺序逐行一致")
     print(f"校验通过，图片数={len(images)}，CSV 数据行数={count}，无空值，无重复 image_id，文件名和时间格式均正确")
 
 
@@ -82,9 +102,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--csv", required=True, type=Path)
+    parser.add_argument("--template", type=Path, help="逐行核对课程模板中的原始文件名和顺序")
     args = parser.parse_args()
     try:
-        check_csv(args.csv, scan_images(args.input))
+        check_csv(args.csv, scan_images(args.input), args.template)
     except (ValueError, OSError, csv.Error) as exc:
         print(f"校验失败\n{exc}", file=sys.stderr)
         return 1

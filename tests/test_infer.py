@@ -30,7 +30,8 @@ def test_recursive_and_format(tmp_path):
     ("Image_id,pred_time", "a.jpg,12:00"),
     *[("image_id,pred_time", row) for row in
       ["a.jpg,00:00", "a.jpg,1:00", "a.jpg,01:1", "a.jpg,13:00", "a.jpg,12:60",
-       "a.jpg,12:０１", "b.jpg,12:11", "a.jpg,", "a.jpg,03:05,x", "", ",12:00"]],
+       "a.jpg,12:０１", "a.jpg,03:05:00", "a.jpg,3:05", "a.jpg,03:05 AM",
+       "b.jpg,12:11", "a.jpg,", "a.jpg,03:05,x", "", ",12:00"]],
 ])
 def test_reject_csv(tmp_path, header, row):
     path = tmp_path / "invalid.csv"
@@ -52,3 +53,19 @@ def test_reports_all_and_preserves_previous(tmp_path):
     assert old == p.read_bytes()
     with pytest.raises(ValueError, match="权重加载失败"):
         load_predictor(tmp_path / "missing.pth")
+
+
+def test_course_template_uses_exact_order(tmp_path):
+    images = {"a.jpg": None, "b.JPG": None}
+    template = tmp_path / "submission_template.csv"
+    result = tmp_path / "result.csv"
+    header = "image_id,pred_time\n"
+    template.write_text(header + "b.JPG,\na.jpg,\n", encoding="utf-8-sig")
+    result.write_text(header + "b.JPG,03:05\na.jpg,12:00\n", encoding="utf-8")
+    check_csv(result, images, template)
+    result.write_text(header + "a.jpg,12:00\nb.JPG,03:05\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="第 2 行与模板不一致"):
+        check_csv(result, images, template)
+    template.write_text(header + "a.jpg,\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="模板数据行数"):
+        check_csv(result, images, template)

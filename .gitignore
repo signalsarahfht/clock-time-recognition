@@ -2,6 +2,7 @@
 /data/
 /self_test/
 /demo/inputs/
+/2413046_陶炫好.csv
 /checkpoints/
 /results/*
 !/results/distribution_report.md
